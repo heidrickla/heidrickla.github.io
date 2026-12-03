@@ -2,9 +2,38 @@
 
 The project portfolio at https://heidrickla.github.io, built by `site-gen`, a Rust program that reads the public GitHub repositories of `heidrickla` and writes a static site to `_site/`.
 
-## How it builds
+Live site: https://heidrickla.github.io. Its card images come from each repository's own README, so this repository stores none.
 
-`.github/workflows/pages.yml` runs on every push to `main`, daily at 09:17 UTC and by hand. It runs the tests, runs `site-gen` with the workflow's `GITHUB_TOKEN`, and deploys `_site/` to GitHub Pages.
+## Quickstart
+
+Requirements: Rust stable with edition 2024 (CI builds with 1.98.1), network access to `api.github.com` and `raw.githubusercontent.com`, and a GitHub token in `GITHUB_TOKEN` for a full run.
+
+```
+GITHUB_TOKEN=<token> cargo run --release
+```
+
+It prints one line per repository and ends with a count, for example:
+
+```
+site-gen: 37 repositories (4 featured, 19 Home Assistant, 14 more), 75 API calls, wrote _site/
+```
+
+Preview with any static server:
+
+```
+python3 -m http.server 8000 --directory _site
+```
+
+## Output
+
+| File | Contents |
+|---|---|
+| `_site/index.html` | the portfolio page |
+| `_site/projects.json` | the same page data as JSON, for other sites to build from |
+| `_site/img/` | featured screenshots and Home Assistant icons, typed by their bytes (PNG, JPEG, GIF, WebP, AVIF) |
+| `_site/style.css`, `_site/favicon.svg`, `_site/.nojekyll` | static assets |
+
+## How it builds
 
 For each public repository that is not a fork and not archived, `site-gen` reads the git tree and the README (two API calls) and decides:
 
@@ -20,7 +49,12 @@ For each public repository that is not a fork and not archived, `site-gen` reads
 | Home Assistant icon | first of `custom_components/*/brand/icon.png`, `brand/icon.png`, `<add-on folder>/icon.png`, `<add-on folder>/logo.png`; otherwise an initial |
 | Featured screenshot | `image` in `site.toml`, else the README's first image that is not a badge |
 
-Descriptions come from GitHub; an empty one is replaced by the README's first sentence. Images are downloaded into `_site/img/`.
+Descriptions come from GitHub; an empty one is replaced by the README's first sentence.
+
+| Workflow | Runs on | Does |
+|---|---|---|
+| `.github/workflows/pages.yml` (GitHub) | push to `main`, daily at 09:17 UTC, by hand | tests, `site-gen` with the workflow's `GITHUB_TOKEN`, deploy of `_site/` to GitHub Pages |
+| `.gitea/workflows/check.yml` (forge) | push to `main` and `queue/**`, by hand | `cargo fmt --check`, Clippy with `-D warnings`, `cargo test`; no deploy and no network in tests |
 
 ## site.toml
 
@@ -32,19 +66,27 @@ Descriptions come from GitHub; an empty one is replaced by the README's first se
 | `featured` | `{ repo, image? }` in display order; `image` is a repository path or a URL |
 | `[groups]` | tag title to repository names for More projects, in display order |
 
-Ungrouped repositories in More projects are tagged by topic (`firmware`, `reverse-engineering`, `research`) or by language.
+Ungrouped repositories in More projects are tagged by topic (`firmware`, `reverse-engineering`, `research`, `security-research`) or by language.
 
-## Run locally
+A path given as the first argument replaces `site.toml`: `cargo run --release -- other.toml`.
 
-```
-cargo test
-cargo run --release
-```
+## Environment
 
-`GITHUB_TOKEN` is used when set; without it the API's unauthenticated limit of 60 calls an hour applies. `SITE_GEN_CACHE=1` keeps every response in `target/api-cache/` and reuses it on the next run.
+| Variable | Effect |
+|---|---|
+| `GITHUB_TOKEN` | authenticates API calls; without it the unauthenticated limit of 60 calls an hour applies |
+| `SITE_GEN_CACHE=1` | keeps every response in `target/api-cache/` and reuses it on the next run |
 
-Preview with any static server, for example:
+## Troubleshooting
 
-```
-python -m http.server 8000 --directory _site
-```
+| Symptom | Fix |
+|---|---|
+| `site-gen: listing repositories: HTTP 403` (or 429), or the same status on `tree of <repo>` | The unauthenticated limit ran out (a full run needs about two calls per repository). Set `GITHUB_TOKEN`, or set `SITE_GEN_CACHE=1` so a rerun reuses the responses already fetched. |
+| `note: featured <repo> is not a listed public repository` | The `featured` entry names a repository that is private, archived, a fork or misspelled. |
+
+## Links
+
+| Document | Contents |
+|---|---|
+| [docs/development.md](docs/development.md) | contribution guide: gates, tests, commit rules |
+| [LICENSE](LICENSE) | MIT |
