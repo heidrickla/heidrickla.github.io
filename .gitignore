@@ -1,3 +1,10 @@
 /target
 /_site
 settings.local.json
+
+# Agent files stay out of the repository.
+.claude/
+CLAUDE.md
+AGENTS.md
+CONTRIBUTING.md
+.cursorrules
