@@ -200,10 +200,150 @@ button:focus-visible {
   gap: 12px;
 }
 
-/* Two columns on desktop so four featured cards make a square, one on phones. */
-.grid-featured {
-  grid-template-columns: repeat(auto-fit, minmax(min(420px, 100%), 1fr));
-  gap: 20px;
+/* Three columns of screenshot cards on desktop, one on phones. */
+.grid-major {
+  grid-template-columns: repeat(auto-fill, minmax(min(340px, 100%), 1fr));
+  gap: 16px;
+}
+
+/* Carousel: one large slide at a time. Without script the track scrolls and snaps. */
+
+.carousel {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+
+.carousel-track {
+  position: relative;
+  display: flex;
+  overflow-x: auto;
+  scroll-snap-type: x mandatory;
+  scrollbar-width: none;
+  background: var(--card);
+  border: 1px solid var(--border);
+  border-radius: 16px;
+}
+
+.carousel-track::-webkit-scrollbar {
+  display: none;
+}
+
+.slide {
+  flex: 0 0 100%;
+  display: flex;
+  flex-direction: column;
+  scroll-snap-align: start;
+  min-width: 0;
+}
+
+.slide:focus-visible {
+  outline-offset: -3px;
+}
+
+.slide-shot {
+  display: block;
+  aspect-ratio: 16 / 9;
+  background: var(--well);
+  border-bottom: 1px solid var(--border);
+  overflow: hidden;
+}
+
+.slide-shot img {
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+}
+
+.slide-body {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 22px 26px 24px;
+}
+
+.slide .name {
+  font-size: 22px;
+}
+
+.slide .desc {
+  font-size: 16px;
+  line-height: 1.55;
+  max-width: 72ch;
+}
+
+.slide:hover .name {
+  color: var(--accent);
+}
+
+.carousel-controls {
+  display: none;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.carousel-live .carousel-controls {
+  display: flex;
+}
+
+.carousel-actions {
+  display: flex;
+  gap: 8px;
+}
+
+.carousel-button {
+  font: inherit;
+  font-size: 14px;
+  font-weight: 600;
+  color: var(--text);
+  background: transparent;
+  border: 1px solid var(--border-strong);
+  border-radius: 999px;
+  padding: 7px 16px;
+  cursor: pointer;
+}
+
+.carousel-button:hover {
+  border-color: var(--border-hover);
+  color: var(--text-strong);
+}
+
+.carousel-dots {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 4px;
+}
+
+/* A 24px target around a 10px dot. */
+.carousel-dot {
+  width: 24px;
+  height: 24px;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  cursor: pointer;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.carousel-dot::after {
+  content: "";
+  width: 10px;
+  height: 10px;
+  border-radius: 50%;
+  background: var(--border-strong);
+}
+
+.carousel-dot:hover::after {
+  background: var(--border-hover);
+}
+
+.carousel-dot[aria-current="true"]::after {
+  background: var(--accent);
 }
 
 /* Cards */
@@ -404,6 +544,27 @@ button:focus-visible {
 
   .section {
     padding-bottom: 64px;
+  }
+
+  .slide-body {
+    padding: 16px 18px 18px;
+  }
+
+  .slide .name {
+    font-size: 18px;
+  }
+
+  .slide .desc {
+    font-size: 15px;
+  }
+
+  .carousel-controls {
+    flex-wrap: wrap;
+  }
+
+  .carousel-dots {
+    order: 3;
+    width: 100%;
   }
 }
 

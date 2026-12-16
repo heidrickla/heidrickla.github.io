@@ -93,17 +93,18 @@ fn run() -> Result<(), String> {
         std::fs::write(out.join(name), bytes).map_err(|e| format!("writing {name}: {e}"))
     };
     write("index.html", html.as_bytes())?;
-    let json =
-        serde_json::to_string_pretty(&page).map_err(|e| format!("encoding projects.json: {e}"))?;
+    let json = serde_json::to_string_pretty(&page.portfolio())
+        .map_err(|e| format!("encoding projects.json: {e}"))?;
     write("projects.json", json.as_bytes())?;
     write("style.css", STYLE.as_bytes())?;
     write("favicon.svg", FAVICON.as_bytes())?;
     write(".nojekyll", b"")?;
     eprintln!(
-        "site-gen: {} repositories ({} featured, {} Home Assistant, {} more), {} API calls, wrote {OUT_DIR}/",
+        "site-gen: {} repositories ({} carousel slides, {} Home Assistant, {} major, {} more), {} API calls, wrote {OUT_DIR}/",
         projects.len(),
         page.featured.len(),
         page.home_assistant.len(),
+        page.major.len(),
         page.more.len(),
         http.api_calls
     );
@@ -161,18 +162,22 @@ fn build_page(
             .find(|p| p.repo.name.eq_ignore_ascii_case(name))
     };
 
-    let mut featured_names = Vec::new();
-    let mut featured = Vec::new();
-    for entry in &config.featured {
-        let Some(project) = find(&entry.repo) else {
-            eprintln!(
-                "note: featured {} is not a listed public repository",
-                entry.repo
-            );
-            continue;
-        };
-        featured_names.push(project.repo.name.clone());
-        let shot = match &entry.image {
+    // A repository's screenshot, downloaded once however many places show it.
+    let image_override = |name: &str| {
+        config
+            .featured
+            .iter()
+            .chain(&config.major)
+            .find(|e| e.repo.eq_ignore_ascii_case(name))
+            .and_then(|e| e.image.clone())
+    };
+    let mut shots: std::collections::HashMap<String, Option<render::Image>> =
+        std::collections::HashMap::new();
+    let mut shot_of = |http: &mut Http, project: &Project| -> Option<render::Image> {
+        if let Some(done) = shots.get(&project.repo.name) {
+            return done.clone();
+        }
+        let shot = match image_override(&project.repo.name) {
             Some(path) => {
                 let source = readme::Source {
                     owner: &config.owner,
@@ -180,7 +185,7 @@ fn build_page(
                     branch: &project.repo.default_branch,
                     dir: "",
                 };
-                readme::resolve(path, &source).map(|url| readme::Image {
+                readme::resolve(&path, &source).map(|url| readme::Image {
                     url,
                     alt: format!("{} screenshot", project.repo.name),
                 })
@@ -201,26 +206,76 @@ fn build_page(
             };
             Some(render::Image { src, alt })
         });
+        shots.insert(project.repo.name.clone(), image.clone());
+        image
+    };
+
+    // Major projects, in site.toml order.
+    let mut major_projects: Vec<&Project> = Vec::new();
+    for entry in &config.major {
+        match find(&entry.repo) {
+            Some(p) if p.class.kind == Kind::Other => {
+                if !major_projects.iter().any(|m| m.repo.name == p.repo.name) {
+                    major_projects.push(p);
+                }
+            }
+            Some(p) => eprintln!(
+                "note: major {} is a Home Assistant repository and stays in that section",
+                p.repo.name
+            ),
+            None => eprintln!(
+                "note: major {} is not a listed public repository",
+                entry.repo
+            ),
+        }
+    }
+    let is_major = |p: &Project| major_projects.iter().any(|m| m.repo.name == p.repo.name);
+
+    // Carousel: the featured entries, then every major project that has a screenshot.
+    let mut slides: Vec<&Project> = Vec::new();
+    for entry in &config.featured {
+        match find(&entry.repo) {
+            Some(p) if !slides.iter().any(|s| s.repo.name == p.repo.name) => slides.push(p),
+            Some(_) => {}
+            None => eprintln!(
+                "note: featured {} is not a listed public repository",
+                entry.repo
+            ),
+        }
+    }
+    let mut featured = Vec::new();
+    for project in &slides {
+        let image = shot_of(http, project);
         featured.push(render::Card {
             name: project.repo.name.clone(),
             url: project.repo.html_url.clone(),
-            desc: project.desc.clone(),
-            tag: project
-                .class
-                .kind
-                .label()
-                .map(String::from)
-                .or_else(|| project.repo.language.clone()),
+            desc: readme::first_sentence(&project.desc),
+            tag: kind_or_language(project),
             badges: Vec::new(),
             image,
         });
     }
-    let is_featured = |p: &&Project| featured_names.contains(&p.repo.name);
+    for project in &major_projects {
+        if slides.iter().any(|s| s.repo.name == project.repo.name) {
+            continue;
+        }
+        let Some(image) = shot_of(http, project) else {
+            continue;
+        };
+        slides.push(project);
+        featured.push(render::Card {
+            name: project.repo.name.clone(),
+            url: project.repo.html_url.clone(),
+            desc: readme::first_sentence(&project.desc),
+            tag: kind_or_language(project),
+            badges: Vec::new(),
+            image: Some(image),
+        });
+    }
 
     let mut home_assistant: Vec<&Project> = projects
         .iter()
         .filter(|p| p.class.kind != Kind::Other)
-        .filter(|p| !is_featured(p))
         .collect();
     home_assistant.sort_by(|a, b| {
         let addon = |p: &Project| p.class.kind == Kind::Addon;
@@ -268,10 +323,22 @@ fn build_page(
         })
         .collect();
 
+    let major_cards = major_projects
+        .iter()
+        .map(|p| render::Card {
+            name: p.repo.name.clone(),
+            url: p.repo.html_url.clone(),
+            desc: readme::first_sentence(&p.desc),
+            tag: p.repo.language.clone(),
+            badges: Vec::new(),
+            image: shot_of(http, p),
+        })
+        .collect();
+
     let mut more: Vec<(usize, String, &Project)> = projects
         .iter()
         .filter(|p| p.class.kind == Kind::Other)
-        .filter(|p| !is_featured(p))
+        .filter(|p| !is_major(p))
         .map(|p| {
             let (order, tag) = config
                 .group_of(&p.repo.name)
@@ -327,9 +394,20 @@ fn build_page(
         summary: render::capitalise(&summary),
         featured,
         home_assistant: home_assistant_cards,
+        major: major_cards,
         more: more_cards,
         built: utc_now(),
     }
+}
+
+/// A carousel slide's tag: the Home Assistant kind, else the main language.
+fn kind_or_language(project: &Project) -> Option<String> {
+    project
+        .class
+        .kind
+        .label()
+        .map(String::from)
+        .or_else(|| project.repo.language.clone())
 }
 
 /// Empties the output folder but keeps it, so a local server running in it keeps working.

@@ -81,8 +81,8 @@ pub struct Card {
     pub image: Option<Image>,
 }
 
-/// Also written as `projects.json`, which mainloop.works builds from.
-#[derive(serde::Serialize)]
+/// The page as rendered: `featured` is the carousel, and every section lists all of its
+/// repositories, carousel ones included.
 pub struct Page {
     pub owner: String,
     pub name: String,
@@ -91,8 +91,49 @@ pub struct Page {
     pub summary: String,
     pub featured: Vec<Card>,
     pub home_assistant: Vec<Card>,
+    pub major: Vec<Card>,
     pub more: Vec<Card>,
     pub built: String,
+}
+
+/// `projects.json`, which mainloop.works builds from: every repository appears exactly
+/// once, in `featured` (the carousel) or else in its section.
+#[derive(serde::Serialize)]
+pub struct Portfolio<'a> {
+    pub owner: &'a str,
+    pub name: &'a str,
+    pub eyebrow: &'a str,
+    pub headline: &'a str,
+    pub summary: &'a str,
+    pub featured: &'a [Card],
+    pub home_assistant: Vec<&'a Card>,
+    pub major: Vec<&'a Card>,
+    pub more: Vec<&'a Card>,
+    pub built: &'a str,
+}
+
+impl Page {
+    pub fn portfolio<'s>(&'s self) -> Portfolio<'s> {
+        let featured = &self.featured;
+        let outside = |cards: &'s [Card]| -> Vec<&'s Card> {
+            cards
+                .iter()
+                .filter(|c| !featured.iter().any(|f| f.url == c.url))
+                .collect()
+        };
+        Portfolio {
+            owner: &self.owner,
+            name: &self.name,
+            eyebrow: &self.eyebrow,
+            headline: &self.headline,
+            summary: &self.summary,
+            featured: &self.featured,
+            home_assistant: outside(&self.home_assistant),
+            major: outside(&self.major),
+            more: outside(&self.more),
+            built: &self.built,
+        }
+    }
 }
 
 fn initial(name: &str) -> String {
@@ -104,7 +145,7 @@ fn initial(name: &str) -> String {
     esc(&letter.to_uppercase().to_string())
 }
 
-fn featured_card(out: &mut String, card: &Card) {
+fn major_card(out: &mut String, card: &Card) {
     let _ = write!(
         out,
         "<a class=\"card feature\" href=\"{}\">",
@@ -114,7 +155,7 @@ fn featured_card(out: &mut String, card: &Card) {
         Some(image) => {
             let _ = write!(
                 out,
-                "<span class=\"shot\"><img src=\"{}\" alt=\"{}\"></span>",
+                "<span class=\"shot\"><img src=\"{}\" alt=\"{}\" loading=\"lazy\"></span>",
                 esc(&image.src),
                 esc(&image.alt)
             );
@@ -140,6 +181,67 @@ fn featured_card(out: &mut String, card: &Card) {
         "</span><span class=\"desc\">{}</span></span></a>",
         esc(&card.desc)
     );
+}
+
+/// One large slide per card. Without script the track is a swipeable, snapping row; the
+/// script adds the buttons, the dots and the timed advance.
+fn carousel(out: &mut String, cards: &[Card]) {
+    let total = cards.len();
+    out.push_str("<div class=\"carousel\" data-carousel aria-roledescription=\"carousel\" aria-label=\"Featured projects\">\n<div class=\"carousel-track\">\n");
+    for (i, card) in cards.iter().enumerate() {
+        let _ = write!(
+            out,
+            "<a class=\"slide\" href=\"{}\" aria-roledescription=\"slide\" aria-label=\"{} of {}: {}\">",
+            esc(&card.url),
+            i + 1,
+            total,
+            esc(&card.name)
+        );
+        match &card.image {
+            Some(image) => {
+                let _ = write!(
+                    out,
+                    "<span class=\"slide-shot\"><img src=\"{}\" alt=\"{}\"{}></span>",
+                    esc(&image.src),
+                    esc(&image.alt),
+                    if i == 0 { "" } else { " loading=\"lazy\"" }
+                );
+            }
+            None => {
+                let _ = write!(
+                    out,
+                    "<span class=\"slide-shot shot-empty\" aria-hidden=\"true\">{}</span>",
+                    initial(&card.name)
+                );
+            }
+        }
+        let _ = write!(
+            out,
+            "<span class=\"slide-body\"><span class=\"feature-head\"><span class=\"name\">{}</span>",
+            esc(&card.name)
+        );
+        if let Some(tag) = &card.tag {
+            let _ = write!(out, "<span class=\"tag tag-accent\">{}</span>", esc(tag));
+        }
+        let _ = writeln!(
+            out,
+            "</span><span class=\"desc\">{}</span></span></a>",
+            esc(&card.desc)
+        );
+    }
+    out.push_str("</div>\n");
+    if total > 1 {
+        out.push_str("<div class=\"carousel-controls\"><button type=\"button\" class=\"carousel-button\" data-prev aria-label=\"Previous project\">Previous</button><span class=\"carousel-dots\">");
+        for (i, card) in cards.iter().enumerate() {
+            let _ = write!(
+                out,
+                "<button type=\"button\" class=\"carousel-dot\" data-dot=\"{i}\" aria-label=\"Show {}\"></button>",
+                esc(&card.name)
+            );
+        }
+        out.push_str("</span><span class=\"carousel-actions\"><button type=\"button\" class=\"carousel-button\" data-pause aria-pressed=\"false\">Pause</button><button type=\"button\" class=\"carousel-button\" data-next aria-label=\"Next project\">Next</button></span></div>\n");
+    }
+    out.push_str("</div>\n");
 }
 
 fn home_assistant_card(out: &mut String, card: &Card) {
@@ -208,6 +310,62 @@ const THEME_TOGGLE: &str = r#"<script>
 })();
 </script>"#;
 
+/// Advances the carousel every six seconds; stops while the pointer or focus is on it, while
+/// the tab is hidden, after Pause, and from the start when reduced motion is asked for.
+const CAROUSEL: &str = r#"<script>
+(function(){
+  var root=document.querySelector("[data-carousel]");
+  if(!root)return;
+  var track=root.querySelector(".carousel-track"),slides=track.children,n=slides.length;
+  if(n<2)return;
+  root.classList.add("carousel-live");
+  var dots=root.querySelectorAll("[data-dot]"),pause=root.querySelector("[data-pause]");
+  var reduce=window.matchMedia("(prefers-reduced-motion: reduce)");
+  var index=0,paused=reduce.matches,held=false,scrolling=null,timer=null;
+  function mark(){
+    for(var k=0;k<n;k++){
+      var on=k===index;
+      slides[k].setAttribute("aria-hidden",on?"false":"true");
+      slides[k].tabIndex=on?0:-1;
+      if(on)dots[k].setAttribute("aria-current","true");else dots[k].removeAttribute("aria-current");
+    }
+    pause.textContent=paused?"Play":"Pause";
+    pause.setAttribute("aria-pressed",paused?"true":"false");
+  }
+  function show(k,smooth){
+    var next=(k+n)%n,near=Math.abs(next-index)===1;
+    index=next;
+    track.scrollTo({left:slides[index].offsetLeft,behavior:smooth&&near&&!reduce.matches?"smooth":"auto"});
+    mark();
+  }
+  function tick(){if(!paused&&!held&&!document.hidden)show(index+1,true)}
+  function restart(){clearInterval(timer);timer=setInterval(tick,6000)}
+  function go(k){show(k,true);restart()}
+  root.querySelector("[data-prev]").addEventListener("click",function(){go(index-1)});
+  root.querySelector("[data-next]").addEventListener("click",function(){go(index+1)});
+  for(var d=0;d<n;d++)dots[d].addEventListener("click",(function(k){return function(){go(k)}})(d));
+  pause.addEventListener("click",function(){paused=!paused;mark();restart()});
+  root.addEventListener("mouseenter",function(){held=true});
+  root.addEventListener("mouseleave",function(){held=false});
+  root.addEventListener("focusin",function(){held=true});
+  root.addEventListener("focusout",function(e){if(!root.contains(e.relatedTarget))held=false});
+  root.addEventListener("keydown",function(e){
+    if(e.key==="ArrowLeft"){go(index-1);e.preventDefault()}
+    else if(e.key==="ArrowRight"){go(index+1);e.preventDefault()}
+  });
+  track.addEventListener("scroll",function(){
+    clearTimeout(scrolling);
+    scrolling=setTimeout(function(){
+      var k=Math.round(track.scrollLeft/track.clientWidth);
+      if(k!==index&&k>=0&&k<n){index=k;mark()}
+    },120);
+  });
+  window.addEventListener("resize",function(){show(index,false)});
+  restart();
+  mark();
+})();
+</script>"#;
+
 pub fn page(page: &Page) -> String {
     let profile = format!("https://github.com/{}", page.owner);
     let mut out = String::with_capacity(64 * 1024);
@@ -238,6 +396,7 @@ pub fn page(page: &Page) -> String {
             "Home Assistant",
             !page.home_assistant.is_empty(),
         ),
+        ("major", "Major projects", !page.major.is_empty()),
         ("more", "More", !page.more.is_empty()),
     ];
     for (id, label, shown) in sections {
@@ -262,16 +421,21 @@ pub fn page(page: &Page) -> String {
     );
 
     if !page.featured.is_empty() {
-        out.push_str("<section id=\"featured\" class=\"section\" aria-labelledby=\"featured-title\">\n<h2 id=\"featured-title\" class=\"label\">Featured</h2>\n<div class=\"grid grid-featured\">\n");
-        for card in &page.featured {
-            featured_card(&mut out, card);
-        }
-        out.push_str("</div>\n</section>\n");
+        out.push_str("<section id=\"featured\" class=\"section\" aria-labelledby=\"featured-title\">\n<h2 id=\"featured-title\" class=\"label\">Featured</h2>\n");
+        carousel(&mut out, &page.featured);
+        out.push_str("</section>\n");
     }
     if !page.home_assistant.is_empty() {
         out.push_str("<section id=\"integrations\" class=\"section\" aria-labelledby=\"ha-title\">\n<div class=\"section-head\"><h2 id=\"ha-title\">Home Assistant</h2><span class=\"note\">Integrations install through HACS; add-ons through the add-on store</span></div>\n<div class=\"grid\">\n");
         for card in &page.home_assistant {
             home_assistant_card(&mut out, card);
+        }
+        out.push_str("</div>\n</section>\n");
+    }
+    if !page.major.is_empty() {
+        out.push_str("<section id=\"major\" class=\"section\" aria-labelledby=\"major-title\">\n<h2 id=\"major-title\">Major projects</h2>\n<div class=\"grid grid-major\">\n");
+        for card in &page.major {
+            major_card(&mut out, card);
         }
         out.push_str("</div>\n</section>\n");
     }
@@ -286,7 +450,7 @@ pub fn page(page: &Page) -> String {
     let _ = writeln!(
         out,
         "</main>\n<footer class=\"footer\"><span>Rebuilt every day from public repositories. Last built {} UTC.</span>\
-<a href=\"{}\">github.com/{}</a></footer>\n</div>\n{THEME_TOGGLE}\n</body>\n</html>",
+<a href=\"{}\">github.com/{}</a></footer>\n</div>\n{THEME_TOGGLE}\n{CAROUSEL}\n</body>\n</html>",
         esc(&page.built),
         esc(&profile),
         esc(&page.owner)
@@ -307,39 +471,95 @@ mod tests {
         assert_eq!(esc("plain"), "plain");
     }
 
-    #[test]
-    fn projects_json_carries_every_section_raw() {
-        let card = Card {
-            name: "a<b".into(),
-            url: "https://github.com/o/a".into(),
+    fn card(name: &str) -> Card {
+        Card {
+            name: name.into(),
+            url: format!("https://github.com/o/{name}"),
             desc: "D".into(),
             tag: None,
-            badges: vec!["HACS".into()],
+            badges: Vec::new(),
             image: Some(Image {
-                src: "img/a.png".into(),
+                src: format!("img/{name}.png"),
                 alt: "A".into(),
             }),
-        };
-        let value = serde_json::to_value(Page {
+        }
+    }
+
+    fn page_of(featured: Vec<Card>, ha: Vec<Card>, major: Vec<Card>, more: Vec<Card>) -> Page {
+        Page {
             owner: "o".into(),
             name: "N".into(),
             eyebrow: "E".into(),
             headline: "H".into(),
             summary: "S".into(),
-            featured: vec![card.clone()],
-            home_assistant: vec![card.clone()],
-            more: vec![card],
-            built: "B".into(),
-        })
-        .unwrap();
-        for section in ["featured", "home_assistant", "more"] {
-            assert_eq!(
-                value[section][0]["name"], "a<b",
-                "{section} is not HTML-escaped"
-            );
-            assert_eq!(value[section][0]["image"]["src"], "img/a.png");
+            featured,
+            home_assistant: ha,
+            major,
+            more,
+            built: "2026-10-29 00:00".into(),
         }
-        assert_eq!(value["built"], "B");
+    }
+
+    #[test]
+    fn projects_json_lists_each_repository_once_and_raw() {
+        let page = page_of(
+            vec![card("a<b"), card("ha-x")],
+            vec![card("ha-x"), card("ha-y")],
+            vec![card("a<b"), card("big")],
+            vec![card("small")],
+        );
+        let value = serde_json::to_value(page.portfolio()).unwrap();
+        let names = |section: &str| -> Vec<String> {
+            value[section]
+                .as_array()
+                .unwrap()
+                .iter()
+                .map(|c| c["name"].as_str().unwrap().to_string())
+                .collect()
+        };
+        assert_eq!(names("featured"), ["a<b", "ha-x"], "not HTML-escaped");
+        assert_eq!(names("home_assistant"), ["ha-y"]);
+        assert_eq!(names("major"), ["big"]);
+        assert_eq!(names("more"), ["small"]);
+        assert_eq!(value["featured"][0]["image"]["src"], "img/a<b.png");
+        assert_eq!(value["built"], "2026-10-29 00:00");
+    }
+
+    #[test]
+    fn sections_keep_carousel_repositories_and_slides_link_to_them() {
+        let html = page(&page_of(
+            vec![card("big"), card("ha-x")],
+            vec![card("ha-x")],
+            vec![card("big")],
+            vec![card("small")],
+        ));
+        let at = |needle: &str| html.find(needle).unwrap_or_else(|| panic!("{needle}"));
+        assert!(at("id=\"featured\"") < at("id=\"integrations\""));
+        assert!(at("id=\"integrations\"") < at("id=\"major\""));
+        assert!(at("id=\"major\"") < at("id=\"more\""));
+        assert!(html.contains("<h2 id=\"major-title\">Major projects</h2>"));
+        assert!(html.contains("href=\"#major\">Major projects</a>"));
+        assert!(html.contains(
+            "<a class=\"slide\" href=\"https://github.com/o/big\" aria-roledescription=\"slide\" aria-label=\"1 of 2: big\">"
+        ));
+        assert_eq!(html.matches("class=\"slide\"").count(), 2);
+        assert_eq!(html.matches("data-dot=\"").count(), 2);
+        // The carousel repositories also stay in their sections.
+        assert_eq!(html.matches("href=\"https://github.com/o/big\"").count(), 2);
+        assert_eq!(
+            html.matches("href=\"https://github.com/o/ha-x\"").count(),
+            2
+        );
+        assert!(html.contains("data-carousel"));
+        assert!(html.contains("prefers-reduced-motion"));
+    }
+
+    #[test]
+    fn one_slide_gets_no_controls() {
+        let html = page(&page_of(vec![card("big")], vec![], vec![], vec![]));
+        assert_eq!(html.matches("class=\"slide\"").count(), 1);
+        assert!(!html.contains("data-dot=\""));
+        assert!(!html.contains("class=\"carousel-controls\""));
     }
 
     #[test]
@@ -359,23 +579,18 @@ mod tests {
             image: None,
             ..hostile.clone()
         };
-        let ha = hostile.clone();
-        let html = page(&Page {
-            owner: "o".into(),
-            name: "N".into(),
-            eyebrow: "E".into(),
-            headline: "H".into(),
-            summary: "S".into(),
-            featured: vec![hostile],
-            home_assistant: vec![ha],
-            more: vec![more],
-            built: "2026-10-29 00:00".into(),
-        });
+        let html = page(&page_of(
+            vec![hostile.clone(), more.clone()],
+            vec![hostile.clone()],
+            vec![hostile],
+            vec![more],
+        ));
         assert!(!html.contains("<script>alert"));
         assert!(!html.contains("<b>bold"));
         assert!(!html.contains("<i>"));
         assert!(!html.contains("\"onmouseover"));
         assert!(!html.contains("\" onerror"));
+        assert!(!html.contains("Show <script>"));
         assert!(html.contains("&lt;script&gt;alert(1)&lt;/script&gt;"));
         assert!(html.contains("A &amp; B &lt;b&gt;bold&lt;/b&gt;"));
     }

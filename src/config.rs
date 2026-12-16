@@ -8,8 +8,13 @@ pub struct SiteConfig {
     pub eyebrow: String,
     pub headline: String,
     pub summary: String,
+    /// Carousel slides first, in this order; major projects with a screenshot follow.
     #[serde(default)]
     pub featured: Vec<Featured>,
+    /// Large applications outside Home Assistant, in display order, shown in their own
+    /// section and in the carousel.
+    #[serde(default)]
+    pub major: Vec<Featured>,
     // preserve_order keeps the table in file order, which is the display order.
     #[serde(default)]
     pub groups: toml::Table,
@@ -72,8 +77,8 @@ mod tests {
     #[test]
     fn the_shipped_site_toml_parses_with_groups_in_file_order() {
         let config = SiteConfig::parse(include_str!("../site.toml")).unwrap();
-        assert_eq!(config.featured.len(), 4);
-        assert_eq!(config.featured[0].repo, "SSLReverseProxy");
+        assert_eq!(config.featured[0].repo, "airgap-secops");
+        assert!(config.major.iter().any(|m| m.repo == "diagnostic-tool"));
         let titles: Vec<String> = config.groups().into_iter().map(|(t, _)| t).collect();
         assert_eq!(titles, ["Firmware", "Reverse engineering", "Research"]);
         assert_eq!(

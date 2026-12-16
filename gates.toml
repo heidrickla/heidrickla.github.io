@@ -1,0 +1,13 @@
+# Local gates, the same steps as .gitea/workflows/check.yml.
+
+[[gate]]
+name = "fmt"
+command = ["cargo", "fmt", "--check"]
+
+[[gate]]
+name = "clippy"
+command = ["cargo", "clippy", "--locked", "--all-targets", "--", "-D", "warnings"]
+
+[[gate]]
+name = "test"
+command = ["cargo", "test", "--locked"]

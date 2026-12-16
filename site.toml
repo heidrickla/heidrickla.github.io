@@ -7,12 +7,25 @@ headline = "Integrations, network tools and reverse engineering."
 # {integrations} and {addons} become counted phrases such as "ten Home Assistant integrations".
 summary = "{integrations}, {addons}, virtual Cisco switches, browser RDP and firmware work, all public. Houston, TX."
 
-# Shown first, in this order. `image` is a path in the repository or a URL; without it the README's first image is used.
+# The carousel's first slides, in this order. `image`, here or in `major`, is a path in the repository or a URL; without it the README's first image is used.
 featured = [
-  { repo = "SSLReverseProxy" },
-  { repo = "virtual-switches" },
-  { repo = "web-access", image = "docs/screenshots/servers.png" },
+  { repo = "airgap-secops" },
+  { repo = "airgap-backup-and-recovery" },
+  { repo = "web-access" },
   { repo = "ha-cloudflared-connector" },
+]
+
+# Large applications outside Home Assistant, in display order. They get their own section, and those with a screenshot join the carousel after `featured`.
+major = [
+  { repo = "airgap-secops" },
+  { repo = "airgap-backup-and-recovery" },
+  { repo = "diagnostic-tool" },
+  { repo = "web-access", image = "docs/screenshots/servers.png" },
+  { repo = "virtual-switches" },
+  { repo = "vm-remote-console" },
+  { repo = "red-team" },
+  { repo = "SSLReverseProxy" },
+  { repo = "agent-pxe" },
 ]
 
 # Tags for repositories outside Home Assistant, in display order. Ungrouped ones follow, tagged by topic or language.

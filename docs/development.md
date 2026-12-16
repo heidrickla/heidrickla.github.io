@@ -29,5 +29,5 @@ Each runs in CI on the forge (`.gitea/workflows/check.yml`) and must pass before
 ## Changes
 
 - A new rule in classification or README parsing gets a fixture under `tests/fixtures/` and a test beside the code.
-- The shipped `site.toml` is parsed by a test (`config::tests`); keep it in step when the featured list or groups change.
+- The shipped `site.toml` is parsed by a test (`config::tests`); keep it in step when the `featured` or `major` lists or the groups change.
 - Commit messages follow Conventional Commits (`type(scope): description`).
