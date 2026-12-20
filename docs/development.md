@@ -43,7 +43,7 @@ Forge runs formatting, lint and tests on `main` and `queue/**` pushes. GitHub Pa
 | `cargo fmt --check` | formatting |
 | `cargo clippy --locked --all-targets -- -D warnings` | lints |
 | `cargo test --locked` | offline tests with recorded fixtures |
-| `cargo deny check advisories` | local dependency advisory check |
+| `cargo deny check` | local dependency, license and source checks |
 
 For presentation changes, preview both themes on phone and desktop widths. Check the slideshow with the keyboard, swipe and reduced motion. Try a repository name and an unmatched search, then clear the search. Check the navigation with JavaScript disabled. Compare the directory links with the distinct URLs in `projects.json`.
 
