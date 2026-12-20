@@ -88,7 +88,7 @@ fn run() -> Result<(), String> {
     std::fs::create_dir_all(out.join("img")).map_err(|e| format!("creating {OUT_DIR}: {e}"))?;
 
     let page = build_page(&mut http, &config, &projects, out);
-    let html = render::page(&page);
+    let html = render::page(&page, &config.display);
     let write = |name: &str, bytes: &[u8]| {
         std::fs::write(out.join(name), bytes).map_err(|e| format!("writing {name}: {e}"))
     };
@@ -97,6 +97,12 @@ fn run() -> Result<(), String> {
         .map_err(|e| format!("encoding projects.json: {e}"))?;
     write("projects.json", json.as_bytes())?;
     write("style.css", STYLE.as_bytes())?;
+    write("lines.svg", include_bytes!("../assets/lines.svg"))?;
+    write("manrope.woff2", include_bytes!("../assets/manrope.woff2"))?;
+    write(
+        "manrope-license.txt",
+        include_bytes!("../assets/manrope-license.txt"),
+    )?;
     write("favicon.svg", FAVICON.as_bytes())?;
     write(".nojekyll", b"")?;
     eprintln!(
@@ -163,21 +169,13 @@ fn build_page(
     };
 
     // A repository's screenshot, downloaded once however many places show it.
-    let image_override = |name: &str| {
-        config
-            .featured
-            .iter()
-            .chain(&config.major)
-            .find(|e| e.repo.eq_ignore_ascii_case(name))
-            .and_then(|e| e.image.clone())
-    };
     let mut shots: std::collections::HashMap<String, Option<render::Image>> =
         std::collections::HashMap::new();
     let mut shot_of = |http: &mut Http, project: &Project| -> Option<render::Image> {
         if let Some(done) = shots.get(&project.repo.name) {
             return done.clone();
         }
-        let shot = match image_override(&project.repo.name) {
+        let shot = match config.image_for(&project.repo.name) {
             Some(path) => {
                 let source = readme::Source {
                     owner: &config.owner,
@@ -185,9 +183,14 @@ fn build_page(
                     branch: &project.repo.default_branch,
                     dir: "",
                 };
-                readme::resolve(&path, &source).map(|url| readme::Image {
-                    url,
-                    alt: format!("{} screenshot", project.repo.name),
+                readme::resolve(path, &source).map(|url| {
+                    let alt = project
+                        .shot
+                        .as_ref()
+                        .filter(|image| image.url == url)
+                        .map(|image| image.alt.clone())
+                        .unwrap_or_default();
+                    readme::Image { url, alt }
                 })
             }
             None => project.shot.clone(),

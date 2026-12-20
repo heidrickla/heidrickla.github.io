@@ -145,315 +145,272 @@ fn initial(name: &str) -> String {
     esc(&letter.to_uppercase().to_string())
 }
 
-fn major_card(out: &mut String, card: &Card) {
-    let _ = write!(
-        out,
-        "<a class=\"card feature\" href=\"{}\">",
-        esc(&card.url)
-    );
-    match &card.image {
-        Some(image) => {
+type DisplayMap = std::collections::HashMap<String, crate::config::Display>;
+
+fn icon(id: &str) -> String {
+    format!(r##"<svg class="icon icon-{id}" aria-hidden="true"><use href="#{id}"/></svg>"##)
+}
+
+struct Project<'a> {
+    card: &'a Card,
+    title: &'a str,
+    summary: &'a str,
+}
+
+impl<'a> Project<'a> {
+    fn new(card: &'a Card, display: &'a DisplayMap) -> Self {
+        let copy = display.get(&card.name.to_ascii_lowercase());
+        Self {
+            card,
+            title: copy.map_or(&card.name, |c| &c.title),
+            summary: copy.map_or(&card.desc, |c| &c.summary),
+        }
+    }
+
+    fn picture(&self, out: &mut String, class: &str, primary: bool) {
+        if let Some(image) = &self.card.image {
+            let priority = if primary {
+                r#"fetchpriority="high""#
+            } else {
+                r#"loading="lazy""#
+            };
             let _ = write!(
                 out,
-                "<span class=\"shot\"><img src=\"{}\" alt=\"{}\" loading=\"lazy\"></span>",
+                r#"<span class="{class}"><img src="{}" alt="{}" {priority}></span>"#,
                 esc(&image.src),
                 esc(&image.alt)
             );
-        }
-        None => {
+        } else {
             let _ = write!(
                 out,
-                "<span class=\"shot shot-empty\" aria-hidden=\"true\">{}</span>",
-                initial(&card.name)
+                r#"<span class="{class} fallback" aria-hidden="true">{}</span>"#,
+                initial(self.title)
             );
         }
     }
-    let _ = write!(
-        out,
-        "<span class=\"feature-body\"><span class=\"feature-head\"><span class=\"name\">{}</span>",
-        esc(&card.name)
-    );
-    if let Some(tag) = &card.tag {
-        let _ = write!(out, "<span class=\"tag tag-accent\">{}</span>", esc(tag));
+
+    fn tile(&self, out: &mut String, section: &str) {
+        let card = self.card;
+        let _ = write!(
+            out,
+            r#"<li><a class="project" href="{}" data-repo="{}">"#,
+            esc(&card.url),
+            esc(&card.name)
+        );
+        match section {
+            "integrations" => self.picture(out, "logo", false),
+            "major" => self.picture(out, "thumbnail", false),
+            _ => {}
+        }
+        let _ = write!(
+            out,
+            r#"<h3>{}</h3>{}<p>{}</p>"#,
+            esc(self.title),
+            icon("up"),
+            esc(self.summary)
+        );
+        if !card.badges.is_empty() || card.tag.is_some() {
+            out.push_str(r#"<span class="tags">"#);
+            for tag in card.badges.iter().chain(&card.tag) {
+                let _ = write!(out, "<span>{}</span>", esc(tag));
+            }
+            out.push_str("</span>");
+        }
+        out.push_str("</a></li>\n");
     }
-    let _ = writeln!(
-        out,
-        "</span><span class=\"desc\">{}</span></span></a>",
-        esc(&card.desc)
-    );
 }
 
-/// One large slide per card. Without script the track is a swipeable, snapping row; the
-/// script adds the buttons, the dots and the timed advance.
-fn carousel(out: &mut String, cards: &[Card]) {
+fn carousel(out: &mut String, cards: &[Card], display: &DisplayMap) {
+    if cards.is_empty() {
+        return;
+    }
     let total = cards.len();
-    out.push_str("<div class=\"carousel\" data-carousel aria-roledescription=\"carousel\" aria-label=\"Featured projects\">\n<div class=\"carousel-track\">\n");
+    out.push_str(
+        r#"<section id="featured" aria-roledescription="carousel" aria-label="Featured projects">
+<div class="wrap showcase">
+<div class="track">"#,
+    );
     for (i, card) in cards.iter().enumerate() {
+        let project = Project::new(card, display);
         let _ = write!(
             out,
-            "<a class=\"slide\" href=\"{}\" aria-roledescription=\"slide\" aria-label=\"{} of {}: {}\">",
-            esc(&card.url),
+            r#"<div role="group" aria-roledescription="slide" aria-label="{} of {total}">
+<a class="slide" href="{}">
+<div class="caption"><span class="eyebrow">{}Featured project"#,
             i + 1,
-            total,
-            esc(&card.name)
-        );
-        match &card.image {
-            Some(image) => {
-                let _ = write!(
-                    out,
-                    "<span class=\"slide-shot\"><img src=\"{}\" alt=\"{}\"{}></span>",
-                    esc(&image.src),
-                    esc(&image.alt),
-                    if i == 0 { "" } else { " loading=\"lazy\"" }
-                );
-            }
-            None => {
-                let _ = write!(
-                    out,
-                    "<span class=\"slide-shot shot-empty\" aria-hidden=\"true\">{}</span>",
-                    initial(&card.name)
-                );
-            }
-        }
-        let _ = write!(
-            out,
-            "<span class=\"slide-body\"><span class=\"feature-head\"><span class=\"name\">{}</span>",
-            esc(&card.name)
+            esc(&card.url),
+            icon("star")
         );
         if let Some(tag) = &card.tag {
-            let _ = write!(out, "<span class=\"tag tag-accent\">{}</span>", esc(tag));
+            let _ = write!(out, "<span>{}</span>", esc(tag));
         }
-        let _ = writeln!(
+        let _ = write!(
             out,
-            "</span><span class=\"desc\">{}</span></span></a>",
-            esc(&card.desc)
+            r#"</span><h2>{}</h2><p>{}</p><span class="cta">View on GitHub{}</span></div>"#,
+            esc(project.title),
+            esc(project.summary),
+            icon("up")
         );
+        project.picture(out, "preview", i == 0);
+        out.push_str("</a></div>\n");
     }
     out.push_str("</div>\n");
     if total > 1 {
-        out.push_str("<div class=\"carousel-controls\"><button type=\"button\" class=\"carousel-button\" data-prev aria-label=\"Previous project\">Previous</button><span class=\"carousel-dots\">");
+        let _ = write!(
+            out,
+            r#"<div class="controls" hidden>
+<button type="button" data-prev aria-label="Previous project">{}</button>
+<button type="button" data-next aria-label="Next project">{}</button>
+<span class="current">01</span><div class="markers">"#,
+            icon("left"),
+            icon("right")
+        );
         for (i, card) in cards.iter().enumerate() {
             let _ = write!(
                 out,
-                "<button type=\"button\" class=\"carousel-dot\" data-dot=\"{i}\" aria-label=\"Show {}\"></button>",
-                esc(&card.name)
+                r#"<button type="button" data-dot="{i}" aria-label="Show {0}" title="{0}"></button>"#,
+                esc(Project::new(card, display).title)
             );
         }
-        out.push_str("</span><span class=\"carousel-actions\"><button type=\"button\" class=\"carousel-button\" data-pause aria-pressed=\"false\">Pause</button><button type=\"button\" class=\"carousel-button\" data-next aria-label=\"Next project\">Next</button></span></div>\n");
-    }
-    out.push_str("</div>\n");
-}
-
-fn home_assistant_card(out: &mut String, card: &Card) {
-    let _ = write!(out, "<a class=\"card ha\" href=\"{}\">", esc(&card.url));
-    match &card.image {
-        Some(icon) => {
+        out.push_str(
+            r#"</div><label class="picker"><select aria-label="Choose a featured project">"#,
+        );
+        for card in cards {
             let _ = write!(
                 out,
-                "<img class=\"icon\" src=\"{}\" alt=\"\" width=\"40\" height=\"40\">",
-                esc(&icon.src)
+                "<option>{}</option>",
+                esc(Project::new(card, display).title)
             );
         }
-        None => {
-            let _ = write!(
-                out,
-                "<span class=\"icon icon-initial\" aria-hidden=\"true\">{}</span>",
-                initial(&card.name)
-            );
-        }
+        let _ = write!(
+            out,
+            r#"</select>{}</label><span>{total:02}</span>
+<button type="button" data-pause aria-label="Pause slideshow">{}{}</button>
+<span class="sr" role="status"></span></div>"#,
+            icon("chevron"),
+            icon("pause"),
+            icon("play")
+        );
     }
-    let _ = write!(
-        out,
-        "<span class=\"ha-body\"><span class=\"ha-head\"><span class=\"name\">{}</span>",
-        esc(&card.name)
-    );
-    for badge in &card.badges {
-        let _ = write!(out, "<span class=\"badge\">{}</span>", esc(badge));
-    }
-    let _ = writeln!(
-        out,
-        "</span><span class=\"desc\">{}</span></span></a>",
-        esc(&card.desc)
-    );
+    out.push_str("</div></section>\n");
 }
 
-fn more_card(out: &mut String, card: &Card) {
-    let _ = write!(
-        out,
-        "<a class=\"card more\" href=\"{}\"><span class=\"more-head\"><span class=\"name\">{}</span>",
-        esc(&card.url),
-        esc(&card.name)
-    );
-    if let Some(tag) = &card.tag {
-        let _ = write!(out, "<span class=\"tag\">{}</span>", esc(tag));
-    }
-    let _ = writeln!(
-        out,
-        "</span><span class=\"desc\">{}</span></a>",
-        esc(&card.desc)
-    );
-}
+const THEME_BOOT: &str = r#"<script>try{if(localStorage.getItem("theme")==="light")document.documentElement.dataset.theme="light"}catch{}</script>"#;
 
-const THEME_BOOT: &str = r#"<script>try{var t=localStorage.getItem("theme");if(t==="light"||t==="dark")document.documentElement.setAttribute("data-theme",t)}catch(e){}</script>"#;
-
-const THEME_TOGGLE: &str = r#"<script>
-(function(){
-  var root=document.documentElement,button=document.getElementById("theme-toggle");
-  function show(){var dark=root.getAttribute("data-theme")!=="light";button.textContent=dark?"Light theme":"Dark theme";button.setAttribute("aria-pressed",dark?"false":"true");}
-  button.addEventListener("click",function(){
-    var next=root.getAttribute("data-theme")==="light"?"dark":"light";
-    root.setAttribute("data-theme",next);
-    try{localStorage.setItem("theme",next)}catch(e){}
-    show();
-  });
-  show();
-})();
-</script>"#;
-
-/// Advances the carousel every six seconds; stops while the pointer or focus is on it, while
-/// the tab is hidden, after Pause, and from the start when reduced motion is asked for.
-const CAROUSEL: &str = r#"<script>
-(function(){
-  var root=document.querySelector("[data-carousel]");
-  if(!root)return;
-  var track=root.querySelector(".carousel-track"),slides=track.children,n=slides.length;
-  if(n<2)return;
-  root.classList.add("carousel-live");
-  var dots=root.querySelectorAll("[data-dot]"),pause=root.querySelector("[data-pause]");
-  var reduce=window.matchMedia("(prefers-reduced-motion: reduce)");
-  var index=0,paused=reduce.matches,held=false,scrolling=null,timer=null;
-  function mark(){
-    for(var k=0;k<n;k++){
-      var on=k===index;
-      slides[k].setAttribute("aria-hidden",on?"false":"true");
-      slides[k].tabIndex=on?0:-1;
-      if(on)dots[k].setAttribute("aria-current","true");else dots[k].removeAttribute("aria-current");
-    }
-    pause.textContent=paused?"Play":"Pause";
-    pause.setAttribute("aria-pressed",paused?"true":"false");
-  }
-  function show(k,smooth){
-    var next=(k+n)%n,near=Math.abs(next-index)===1;
-    index=next;
-    track.scrollTo({left:slides[index].offsetLeft,behavior:smooth&&near&&!reduce.matches?"smooth":"auto"});
-    mark();
-  }
-  function tick(){if(!paused&&!held&&!document.hidden)show(index+1,true)}
-  function restart(){clearInterval(timer);timer=setInterval(tick,6000)}
-  function go(k){show(k,true);restart()}
-  root.querySelector("[data-prev]").addEventListener("click",function(){go(index-1)});
-  root.querySelector("[data-next]").addEventListener("click",function(){go(index+1)});
-  for(var d=0;d<n;d++)dots[d].addEventListener("click",(function(k){return function(){go(k)}})(d));
-  pause.addEventListener("click",function(){paused=!paused;mark();restart()});
-  root.addEventListener("mouseenter",function(){held=true});
-  root.addEventListener("mouseleave",function(){held=false});
-  root.addEventListener("focusin",function(){held=true});
-  root.addEventListener("focusout",function(e){if(!root.contains(e.relatedTarget))held=false});
-  root.addEventListener("keydown",function(e){
-    if(e.key==="ArrowLeft"){go(index-1);e.preventDefault()}
-    else if(e.key==="ArrowRight"){go(index+1);e.preventDefault()}
-  });
-  track.addEventListener("scroll",function(){
-    clearTimeout(scrolling);
-    scrolling=setTimeout(function(){
-      var k=Math.round(track.scrollLeft/track.clientWidth);
-      if(k!==index&&k>=0&&k<n){index=k;mark()}
-    },120);
-  });
-  window.addEventListener("resize",function(){show(index,false)});
-  restart();
-  mark();
-})();
-</script>"#;
-
-pub fn page(page: &Page) -> String {
-    let profile = format!("https://github.com/{}", page.owner);
-    let mut out = String::with_capacity(64 * 1024);
-    let _ = writeln!(
-        out,
-        "<!doctype html>\n<html lang=\"en\" data-theme=\"dark\">\n<head>\n<meta charset=\"utf-8\">\n\
-<meta name=\"viewport\" content=\"width=device-width, initial-scale=1\">\n\
-<title>{name}, projects</title>\n<meta name=\"description\" content=\"{summary}\">\n\
-<meta name=\"color-scheme\" content=\"dark light\">\n{THEME_BOOT}\n\
-<link rel=\"icon\" href=\"favicon.svg\" type=\"image/svg+xml\">\n\
-<link rel=\"preconnect\" href=\"https://fonts.googleapis.com\">\n\
-<link rel=\"preconnect\" href=\"https://fonts.gstatic.com\" crossorigin>\n\
-<link rel=\"stylesheet\" href=\"https://fonts.googleapis.com/css2?family=Manrope:wght@400;500;600;700&amp;display=swap\">\n\
-<link rel=\"stylesheet\" href=\"style.css\">\n</head>\n<body>\n<div class=\"page\">",
-        name = esc(&page.name),
-        summary = esc(&page.summary),
-    );
-
-    let _ = write!(
-        out,
-        "<nav class=\"nav\" aria-label=\"Site\"><span class=\"brand\">{}</span><span class=\"nav-links\">",
-        esc(&page.name)
-    );
+pub fn page(page: &Page, display: &DisplayMap) -> String {
+    let profile = format!("https://github.com/{}", esc(&page.owner));
+    let name = esc(&page.name);
     let sections = [
-        ("featured", "Featured", !page.featured.is_empty()),
-        (
-            "integrations",
-            "Home Assistant",
-            !page.home_assistant.is_empty(),
-        ),
-        ("major", "Major projects", !page.major.is_empty()),
-        ("more", "More", !page.more.is_empty()),
+        ("integrations", "Home Assistant", &page.home_assistant),
+        ("major", "Major projects", &page.major),
+        ("more", "More projects", &page.more),
     ];
-    for (id, label, shown) in sections {
-        if shown {
-            let _ = write!(out, "<a class=\"nav-link\" href=\"#{id}\">{label}</a>");
-        }
-    }
-    let _ = writeln!(
+    let mut out = String::with_capacity(64 * 1024);
+    let _ = write!(
         out,
-        "<a class=\"nav-link nav-outline\" href=\"{}\">GitHub</a>\
-<button type=\"button\" class=\"nav-link nav-outline theme-toggle\" id=\"theme-toggle\" aria-pressed=\"false\">Light theme</button>\
-</span></nav>",
-        esc(&profile)
-    );
-
-    let _ = writeln!(
-        out,
-        "<header class=\"intro\"><p class=\"eyebrow\">{}</p><h1>{}</h1><p class=\"lead\">{}</p></header>\n<main>",
-        esc(&page.eyebrow),
-        esc(&page.headline),
-        esc(&page.summary)
+        r##"<!doctype html>
+<html lang="en" data-theme="dark">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>{name} | Open source projects</title>
+<meta name="description" content="{}">
+<meta name="color-scheme" content="dark light">
+{THEME_BOOT}
+<link rel="icon" href="favicon.svg?v=2" type="image/svg+xml">
+<link rel="preload" href="manrope.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="stylesheet" href="style.css?v=2">
+</head>
+<body id="top">
+{}
+<a href="#projects" class="skip">Skip to project directory</a>
+<header class="mast"><div class="wrap bar">
+<a href="#top" class="brand">{}<span>{name}</span></a>
+<button type="button" class="menu" hidden aria-label="Menu" aria-expanded="false" aria-controls="sections">{}{}</button>
+<nav id="sections" aria-label="Projects">"##,
+        esc(&page.summary),
+        include_str!("../assets/icons.svg"),
+        icon("monogram"),
+        icon("menu"),
+        icon("close")
     );
 
     if !page.featured.is_empty() {
-        out.push_str("<section id=\"featured\" class=\"section\" aria-labelledby=\"featured-title\">\n<h2 id=\"featured-title\" class=\"label\">Featured</h2>\n");
-        carousel(&mut out, &page.featured);
-        out.push_str("</section>\n");
+        out.push_str(r##"<a href="#featured">Featured</a>"##);
     }
-    if !page.home_assistant.is_empty() {
-        out.push_str("<section id=\"integrations\" class=\"section\" aria-labelledby=\"ha-title\">\n<div class=\"section-head\"><h2 id=\"ha-title\">Home Assistant</h2><span class=\"note\">Integrations install through HACS; add-ons through the add-on store</span></div>\n<div class=\"grid\">\n");
-        for card in &page.home_assistant {
-            home_assistant_card(&mut out, card);
+    for (id, title, cards) in sections {
+        if !cards.is_empty() {
+            let _ = write!(out, r##"<a href="#{id}">{title}</a>"##);
         }
-        out.push_str("</div>\n</section>\n");
     }
-    if !page.major.is_empty() {
-        out.push_str("<section id=\"major\" class=\"section\" aria-labelledby=\"major-title\">\n<h2 id=\"major-title\">Major projects</h2>\n<div class=\"grid grid-major\">\n");
-        for card in &page.major {
-            major_card(&mut out, card);
-        }
-        out.push_str("</div>\n</section>\n");
-    }
-    if !page.more.is_empty() {
-        out.push_str("<section id=\"more\" class=\"section\" aria-labelledby=\"more-title\">\n<h2 id=\"more-title\">More projects</h2>\n<div class=\"grid\">\n");
-        for card in &page.more {
-            more_card(&mut out, card);
-        }
-        out.push_str("</div>\n</section>\n");
-    }
+    let _ = write!(
+        out,
+        r#"</nav>
+<button type="button" id="theme-toggle" hidden aria-label="Switch to light theme">{}{}</button>
+<a href="{profile}" class="github" aria-label="GitHub profile of {name}">{}<span>GitHub</span>{}</a>
+</div></header>
+<main><h1 class="sr">{name} | {}</h1>"#,
+        icon("sun"),
+        icon("moon"),
+        icon("github"),
+        icon("up"),
+        esc(&page.headline)
+    );
 
+    carousel(&mut out, &page.featured, display);
+
+    out.push_str(r#"<div id="projects" class="wrap directory" tabindex="-1">"#);
+    if sections.iter().any(|(_, _, cards)| !cards.is_empty()) {
+        let _ = write!(
+            out,
+            r#"<search hidden>{}<input type="search" aria-label="Search all projects" placeholder="Search all projects" autocomplete="off" aria-keyshortcuts="/"><kbd>/</kbd><button type="button" aria-label="Clear search" title="Clear search" hidden>{}</button></search>
+<p class="results" role="status"></p>"#,
+            icon("search"),
+            icon("close")
+        );
+    }
+    for (id, title, cards) in sections {
+        if cards.is_empty() {
+            continue;
+        }
+        let _ = write!(
+            out,
+            r#"<section id="{id}" aria-labelledby="{id}-title"><h2 id="{id}-title">{title}</h2>"#
+        );
+        if id == "integrations" {
+            let addons = cards
+                .iter()
+                .filter(|c| c.badges.iter().any(|s| s == "Add-on"))
+                .count();
+            let integrations = cards.len() - addons;
+            let _ = write!(
+                out,
+                r#"<p class="note">{integrations} integration{} and {addons} add-on{}</p>"#,
+                if integrations == 1 { "" } else { "s" },
+                if addons == 1 { "" } else { "s" }
+            );
+        }
+        out.push_str("<ul>\n");
+        for card in cards {
+            Project::new(card, display).tile(&mut out, id);
+        }
+        out.push_str("</ul></section>\n");
+    }
     let _ = writeln!(
         out,
-        "</main>\n<footer class=\"footer\"><span>Rebuilt every day from public repositories. Last built {} UTC.</span>\
-<a href=\"{}\">github.com/{}</a></footer>\n</div>\n{THEME_TOGGLE}\n{CAROUSEL}\n</body>\n</html>",
+        r##"</div></main>
+<footer class="wrap"><div><strong>{}</strong><p>{}</p></div>
+<div><a href="{profile}">github.com/{}{}</a><p>Updated {} UTC</p></div>
+<a href="#top">Back to top{}</a></footer>
+<script>{}</script>
+</body></html>"##,
+        esc(&page.eyebrow),
+        esc(&page.summary),
+        esc(&page.owner),
+        icon("up"),
         esc(&page.built),
-        esc(&profile),
-        esc(&page.owner)
+        icon("up"),
+        include_str!("../assets/site.js")
     );
     out
 }
@@ -469,6 +426,10 @@ mod tests {
             "&lt;a href=&quot;x&quot;&gt;Tom &amp; &#39;Jerry&#39;&lt;/a&gt;"
         );
         assert_eq!(esc("plain"), "plain");
+    }
+
+    fn page(input: &Page) -> String {
+        super::page(input, &DisplayMap::new())
     }
 
     fn card(name: &str) -> Card {
@@ -539,9 +500,7 @@ mod tests {
         assert!(at("id=\"major\"") < at("id=\"more\""));
         assert!(html.contains("<h2 id=\"major-title\">Major projects</h2>"));
         assert!(html.contains("href=\"#major\">Major projects</a>"));
-        assert!(html.contains(
-            "<a class=\"slide\" href=\"https://github.com/o/big\" aria-roledescription=\"slide\" aria-label=\"1 of 2: big\">"
-        ));
+        assert!(html.contains("<a class=\"slide\" href=\"https://github.com/o/big\">"));
         assert_eq!(html.matches("class=\"slide\"").count(), 2);
         assert_eq!(html.matches("data-dot=\"").count(), 2);
         // The carousel repositories also stay in their sections.
@@ -550,8 +509,12 @@ mod tests {
             html.matches("href=\"https://github.com/o/ha-x\"").count(),
             2
         );
-        assert!(html.contains("data-carousel"));
+        assert!(html.contains(r#"aria-roledescription="carousel""#));
+        assert!(html.contains(r#"aria-roledescription="slide" aria-label="1 of 2""#));
+        assert!(html.contains(r#"aria-label="Next project""#));
+        assert_eq!(html.matches(r#"fetchpriority="high""#).count(), 1);
         assert!(html.contains("prefers-reduced-motion"));
+        assert!(at("</footer>") < at("prefers-reduced-motion"));
     }
 
     #[test]
@@ -559,7 +522,7 @@ mod tests {
         let html = page(&page_of(vec![card("big")], vec![], vec![], vec![]));
         assert_eq!(html.matches("class=\"slide\"").count(), 1);
         assert!(!html.contains("data-dot=\""));
-        assert!(!html.contains("class=\"carousel-controls\""));
+        assert!(!html.contains("class=\"controls\""));
     }
 
     #[test]
@@ -593,6 +556,52 @@ mod tests {
         assert!(!html.contains("Show <script>"));
         assert!(html.contains("&lt;script&gt;alert(1)&lt;/script&gt;"));
         assert!(html.contains("A &amp; B &lt;b&gt;bold&lt;/b&gt;"));
+    }
+
+    #[test]
+    fn display_copy_is_escaped_in_both_locations_and_keeps_the_feed_raw() {
+        let item = card("Web-Access");
+        let page = page_of(vec![item.clone()], vec![], vec![item], vec![card("new")]);
+        let display = DisplayMap::from([(
+            "web-access".into(),
+            crate::config::Display {
+                title: "Web & Desktop".into(),
+                summary: "Open a <desktop>.".into(),
+            },
+        )]);
+        let html = super::page(&page, &display);
+        assert!(html.contains("<h2>Web &amp; Desktop</h2>"));
+        assert!(html.contains("<h3>Web &amp; Desktop</h3>"));
+        assert_eq!(html.matches("Open a &lt;desktop&gt;.").count(), 2);
+        assert!(html.contains(r#"data-repo="Web-Access""#));
+        assert!(html.contains("<h3>new</h3>"));
+        let feed = page.portfolio();
+        assert_eq!(feed.featured[0].name, "Web-Access");
+        assert_eq!(feed.featured[0].desc, "D");
+    }
+
+    #[test]
+    fn empty_sections_have_no_dead_links_or_controls() {
+        let html = page(&page_of(vec![], vec![], vec![], vec![]));
+        for id in ["featured", "integrations", "major", "more"] {
+            assert!(!html.contains(&format!("href=\"#{id}\"")));
+        }
+        assert!(!html.contains("<search"));
+        assert!(!html.contains("class=\"track\""));
+    }
+
+    #[test]
+    fn directory_counts_use_actual_badges_and_missing_icons_get_initials() {
+        let mut addon = card("ha-sample");
+        addon.badges.push("Add-on".into());
+        addon.image = None;
+        let mut integration = card("ha-demo");
+        integration.badges = vec!["Integration".into(), "HACS".into()];
+        let html = page(&page_of(vec![], vec![addon, integration], vec![], vec![]));
+        assert!(html.contains("1 integration and 1 add-on"));
+        assert!(html.contains(r#"class="logo fallback" aria-hidden="true">S</span>"#));
+        assert!(html.contains(r##"href="#integrations""##));
+        assert!(!html.contains(r##"href="#major""##));
     }
 
     #[test]

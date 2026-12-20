@@ -1,96 +1,62 @@
 # heidrickla.github.io
 
-The project portfolio at https://heidrickla.github.io, built by `site-gen`, a Rust program that reads the public GitHub repositories of `heidrickla` and writes a static site to `_site/`: a featured carousel of screenshots, then Home Assistant, Major projects and More projects.
+[Browse Lewis Heidrick's open source projects](https://heidrickla.github.io/) in a searchable portfolio built from public GitHub repositories by `site-gen`, a static site generator written in Rust.
 
-Live site: https://heidrickla.github.io. Its card images come from each repository's own README, so this repository stores none.
+[![Featured Airgap SecOps project, section navigation, project search and Home Assistant integrations](docs/portfolio.png)](https://heidrickla.github.io/)
 
-## Quickstart
+Press `/` to search by name, repository, description, section or tag. Try `HACS` or `backup`. Press Escape to clear the search. Use the arrow keys, swipe or choose a project in the slideshow. Visitors who prefer reduced motion start with the slideshow paused.
 
-Requirements: Rust stable with edition 2024 (CI builds with 1.98.1), network access to `api.github.com` and `raw.githubusercontent.com`, and a GitHub token in `GITHUB_TOKEN` for a full run.
+## Build and preview
 
-```
-GITHUB_TOKEN=<token> cargo run --release
-```
+Use stable Rust with edition 2024 support and network access to `api.github.com` and `raw.githubusercontent.com`. Set `GITHUB_TOKEN` in the environment for a full build. The first run downloads the dependencies and project images.
 
-It prints one line per repository and ends with a count, for example:
-
-```
-site-gen: 45 repositories (10 carousel slides, 21 Home Assistant, 9 major, 15 more), 91 API calls, wrote _site/
+```sh
+SITE_GEN_CACHE=1 cargo run --locked --release
 ```
 
-Preview with any static server:
+The last line gives the repository counts and output directory. A cached run can look like this.
 
+```text
+site-gen: 46 repositories (10 carousel slides, 21 Home Assistant, 9 major, 16 more), 0 API calls, wrote _site/
 ```
-python3 -m http.server 8000 --directory _site
+
+Open [the local preview](http://127.0.0.1:8000/) after starting any static server in `_site/`. With Python 3 installed, run this from the repository root.
+
+```sh
+python3 -m http.server 8000 --bind 127.0.0.1 --directory _site
 ```
 
-## Output
+Omit `SITE_GEN_CACHE=1` to fetch current data. The generator replaces `_site/` on each build. Edit `site.toml` and the source files to keep your changes.
 
-| File | Contents |
+## Customize the page
+
+| Setting in `site.toml` | Purpose |
 |---|---|
-| `_site/index.html` | the portfolio page |
-| `_site/projects.json` | the same page data as JSON, for other sites to build from; each repository appears once, in `featured` (the carousel) or else in its section |
-| `_site/img/` | carousel and Major projects screenshots and Home Assistant icons, typed by their bytes (PNG, JPEG, GIF, WebP, AVIF) |
-| `_site/style.css`, `_site/favicon.svg`, `_site/.nojekyll` | static assets |
+| `owner`, `name` | GitHub account and display name |
+| `headline`, `eyebrow`, `summary` | Page heading for screen readers, footer heading and description. The generator expands `{integrations}` and `{addons}` into counts. |
+| `featured` | First slides in order. Each entry names a `repo` and optionally an `image` path or URL. |
+| `major` | Larger applications outside Home Assistant. Each gets a card. Those with screenshots also join the slideshow. |
+| `[groups]` | Ordered lists of repositories to tag in More projects. Others use a topic or language. |
+| `[display]` | Optional titles and descriptions keyed by lowercase repository name. New projects default to GitHub or README text. |
 
-## How it builds
+For example, add this entry under `[display]` to change the visible title and description while keeping the repository name searchable.
 
-For each public repository that is not a fork and not archived, `site-gen` reads the git tree and the README (two API calls) and decides:
+```toml
+"example-repo" = { title = "Example", summary = "Compare backup sizes across machines." }
+```
 
-| Found in the tree | Result |
-|---|---|
-| `custom_components/<x>/manifest.json` | Home Assistant section, Integration badge |
-| root `hacs.json` on an integration | HACS badge |
-| `config.yaml` or `config.json` declaring a `slug`, at the root or one folder down | Home Assistant section, Add-on badge |
-| anything else | More projects, or Major projects when `site.toml` lists it under `major` |
+## Published files
 
-| Picture | Source |
-|---|---|
-| Home Assistant icon | first of `custom_components/*/brand/icon.png`, `brand/icon.png`, `<add-on folder>/icon.png`, `<add-on folder>/logo.png`; otherwise an initial |
-| Carousel and Major projects screenshot | `image` in `site.toml` (`featured` or `major`), else the README's first image that is not a badge |
+The HTML, CSS, SVGs, images and [Manrope font](assets/manrope-license.txt) are served from the same site. The project directory, section links and scrollable slides work without JavaScript. The page script adds search, slideshow controls, section highlighting and a saved light or dark theme.
 
-Descriptions come from GitHub; an empty one is replaced by the README's first sentence.
-
-The carousel shows one large screenshot at a time and links each slide to its repository. It advances every six seconds, stops while the pointer or keyboard focus is on it, and has Previous, Next, Pause and one dot per slide; the arrow keys move it, and touch screens swipe it. With reduced motion asked for it starts paused. Without JavaScript the slides form a row that scrolls and snaps. Carousel repositories still appear in their own section.
-
-| Workflow | Runs on | Does |
-|---|---|---|
-| `.github/workflows/pages.yml` (GitHub) | push to `main`, daily at 09:17 UTC, by hand | tests, `site-gen` with the workflow's `GITHUB_TOKEN`, deploy of `_site/` to GitHub Pages |
-| `.gitea/workflows/check.yml` (forge) | push to `main` and `queue/**`, by hand | `cargo fmt --check`, Clippy with `-D warnings`, `cargo test`; no deploy and no network in tests |
-
-## site.toml
-
-| Key | Meaning |
-|---|---|
-| `owner` | GitHub account to read |
-| `name`, `eyebrow`, `headline` | header text |
-| `summary` | intro line; `{integrations}` and `{addons}` become counted phrases |
-| `featured` | `{ repo, image? }`: the carousel's first slides, in order; `image` is a repository path or a URL |
-| `major` | `{ repo, image? }`: large applications outside Home Assistant, in display order; each gets a card in Major projects, and each with a screenshot joins the carousel after `featured` |
-| `[groups]` | tag title to repository names for More projects, in display order |
-
-Ungrouped repositories in More projects are tagged by topic (`firmware`, `reverse-engineering`, `research`, `security-research`) or by language.
-
-A path given as the first argument replaces `site.toml`: `cargo run --release -- other.toml`.
-
-## Environment
-
-| Variable | Effect |
-|---|---|
-| `GITHUB_TOKEN` | authenticates API calls; without it the unauthenticated limit of 60 calls an hour applies |
-| `SITE_GEN_CACHE=1` | keeps every response in `target/api-cache/` and reuses it on the next run |
+[projects.json](https://heidrickla.github.io/projects.json) keeps each repository once, in `featured` or its directory section. It preserves the source names and descriptions even when the page has custom text.
 
 ## Troubleshooting
 
 | Symptom | Fix |
 |---|---|
-| `site-gen: listing repositories: HTTP 403` (or 429), or the same status on `tree of <repo>` | The unauthenticated limit ran out (a full run needs about two calls per repository). Set `GITHUB_TOKEN`, or set `SITE_GEN_CACHE=1` so a rerun reuses the responses already fetched. |
-| `note: featured <repo>` or `note: major <repo> is not a listed public repository` | The entry names a repository that is private, archived, a fork or misspelled. |
-| `note: major <repo> is a Home Assistant repository` | `major` takes repositories outside Home Assistant; the repository stays in the Home Assistant section. |
+| GitHub returns HTTP 403 or 429 while listing repositories or reading trees | Check the API limit and `GITHUB_TOKEN`. A fresh build uses about two API calls per project plus the repository list. Keep the cache enabled when retrying. |
+| A project is missing | Check the repository name and visibility. The generator skips forks, archived repositories and private projects. |
+| A major project appears under Home Assistant | Check the [classification rules](docs/development.md#project-selection). Home Assistant projects keep their own section. |
 
-## Links
-
-| Document | Contents |
-|---|---|
-| [docs/development.md](docs/development.md) | contribution guide: gates, tests, commit rules |
-| [LICENSE](LICENSE) | MIT |
+See the [development and contribution guide](docs/development.md), [MIT license](LICENSE) and [Manrope license](assets/manrope-license.txt).

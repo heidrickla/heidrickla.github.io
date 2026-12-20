@@ -33,3 +33,52 @@ major = [
 "Firmware" = ["tuxedo-touch-firmware", "glkvm-firmware"]
 "Reverse engineering" = ["iot-protocol-tools"]
 "Research" = ["x2plus1-research"]
+
+# Portfolio titles and short summaries. New repositories use their GitHub copy until listed.
+[display]
+"airgap-secops" = { title = "Airgap SecOps", summary = "Monitor endpoints, investigate alerts, and track incidents from one security console on your own hardware." }
+"airgap-backup-and-recovery" = { title = "Airgap Backup & Recovery", summary = "Back up virtual machines and workstations to encrypted storage, then restore a single file or an entire system." }
+"web-access" = { title = "Web Access", summary = "Open a remote Windows desktop in your browser. The browser handles the RDP session and the proxy relays the stream." }
+"ha-cloudflared-connector" = { title = "Cloudflare Tunnel", summary = "Connect Home Assistant to a tunnel managed in Cloudflare Zero Trust and check the connection from your dashboard." }
+"diagnostic-tool" = { title = "Diagnostic Tool", summary = "Check a Windows PC for hardware and software problems and recover files from a damaged drive." }
+"virtual-switches" = { title = "Virtual Switches", summary = "Practice Cisco IOS XE commands on virtual Catalyst 9200, 9300, and 9400 switches." }
+"vm-remote-console" = { title = "VM Remote Console", summary = "Browse vCenter inventory, change VM settings, and open consoles, SSH sessions, or remote desktops in one window." }
+"sslreverseproxy" = { title = "SSLReverseProxy", summary = "Manage reverse proxy routes, TLS certificates, and access rules from a single control panel." }
+"agent-pxe" = { title = "Agent PXE", summary = "Boot computers over the network with a PXE server and a UEFI loader." }
+"red-team" = { title = "Red Team", summary = "A project workspace for documenting the scope, results, and findings of authorized security assessments." }
+"ha-glkvm" = { title = "GL.iNet Comet KVM", summary = "Control Comet KVM devices from Home Assistant." }
+"ha-tuxedo-touch" = { title = "Tuxedo Touch", summary = "Connect to Honeywell Tuxedo Touch controllers over your local network." }
+"ha-att-router-reboot" = { title = "AT&T Router Reboot", summary = "Restart a BGW gateway on demand or on a schedule and track uptime." }
+"ha-base-power" = { title = "Base Power", summary = "Monitor your Base Power home battery." }
+"ha-culligan-azure" = { title = "Culligan Azure", summary = "Connect newer Culligan water softeners that use Azure IoT." }
+"ha-agent-harness-performance-tracker" = { title = "Agent Performance Tracker", summary = "Compare coding agent results across harness versions." }
+"ha-app-builder" = { title = "App Builder", summary = "Build Home Assistant apps with Claude Code or Codex." }
+"ha-envisalink-field-programmer" = { title = "Envisalink Field Programmer", summary = "Configure alarm zones, timing, and function keys through an Envisalink bridge." }
+"ha-github-inbox" = { title = "GitHub Inbox", summary = "Follow issues and pull requests across your repositories in one sidebar panel." }
+"ha-power-fingerprint" = { title = "Power Fingerprint", summary = "Identify appliances by their electrical load patterns." }
+"ha-sleepiq" = { title = "SleepIQ", summary = "Connect a SleepIQ bed and control its massage settings." }
+"ha-sslreverseproxy" = { title = "SSLReverseProxy", summary = "Track proxy traffic, upstream health, and certificate renewals." }
+"ha-start-page" = { title = "Start Page", summary = "Open your home services and check their status through Uptime Kuma." }
+"ha-agent-memory" = { title = "Agent Memory", summary = "Give coding agents a shared, searchable memory through MCP and SQLite." }
+"ha-ai-console" = { title = "AI Console", summary = "Follow agent work and manage projects in a Home Assistant panel." }
+"ha-duplex-chat" = { title = "Duplex Chat", summary = "Chat directly or in groups with active Claude Code and Codex sessions." }
+"ha-github-finds" = { title = "GitHub Finds", summary = "Discover GitHub projects for your Home Assistant setup each day." }
+"ha-glkvm-relay" = { title = "GLKVM Relay", summary = "Host the GLKVM Cloud relay and TURN server on your network." }
+"ha-gmc-relay" = { title = "GMC Relay", summary = "Receive readings from a GQ GMC Geiger counter and forward them to GMCmap." }
+"ha-loops" = { title = "Loops", summary = "Check Home Assistant health and see which automations people undo by hand." }
+"glkvm-firmware" = { title = "Comet KVM Firmware", summary = "Firmware tools and patches for the GL.iNet Comet GL-RM10." }
+"tuxedo-touch-firmware" = { title = "Tuxedo Touch Firmware", summary = "Rebuild and customize firmware for the Honeywell Tuxedo Touch." }
+"iot-protocol-tools" = { title = "IoT Protocol Tools", summary = "Study how connected devices communicate with their cloud services." }
+"x2plus1-research" = { title = "Primes of the form x² + 1", summary = "Experiments and notes on Landau’s fourth problem." }
+"credvault" = { title = "CredVault", summary = "Store test credentials in Windows Credential Manager and pass them to local processes." }
+"crossword" = { title = "Word Search Solver", summary = "Find hidden words in a photo of a puzzle from your phone." }
+"dre" = { title = "Deterministic Reasoning Engine", summary = "Replay the steps behind a decision using the same model and inputs." }
+"gpumonitor" = { title = "GPU Monitor", summary = "See which processes and models are using GPU memory." }
+"heidrickla" = { title = "GitHub Profile", summary = "A quick introduction to my work and a selection of projects." }
+"heidrickla.github.io" = { title = "This Portfolio", summary = "A Rust site generator that builds this page from my public repositories." }
+"mainloop-works" = { title = "Mainloop Works", summary = "The source for my website at mainloop.works." }
+"mobile-browser" = { title = "Mobile Browser", summary = "An Android browser with reader mode and per-site JavaScript controls." }
+"proofscan" = { title = "Proofscan", summary = "Check source code for potential defects and distinguish proven results from unknowns." }
+"ps-admin-scripts" = { title = "PowerShell Admin Tools", summary = "Manage separate Active Directory forests through a command line or Windows desktop app." }
+"vault-gate" = { title = "Vault Gate", summary = "Review and approve automated requests to a Bitwarden or Vaultwarden vault." }
+"vehicle-tuner" = { title = "Vehicle Tuner", summary = "Log live vehicle data and read diagnostics through an OBDLink adapter." }

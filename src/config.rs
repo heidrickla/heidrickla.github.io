@@ -15,9 +15,19 @@ pub struct SiteConfig {
     /// section and in the carousel.
     #[serde(default)]
     pub major: Vec<Featured>,
+    /// Optional portfolio copy, keyed by lowercase repository name.
+    #[serde(default)]
+    pub display: std::collections::HashMap<String, Display>,
     // preserve_order keeps the table in file order, which is the display order.
     #[serde(default)]
     pub groups: toml::Table,
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Display {
+    pub title: String,
+    pub summary: String,
 }
 
 #[derive(Debug, Deserialize)]
@@ -41,6 +51,14 @@ impl SiteConfig {
             }
         }
         Ok(config)
+    }
+
+    pub fn image_for(&self, name: &str) -> Option<&str> {
+        self.featured
+            .iter()
+            .chain(&self.major)
+            .filter(|entry| entry.repo.eq_ignore_ascii_case(name))
+            .find_map(|entry| entry.image.as_deref())
     }
 
     /// Group titles in file order with their repository names.
@@ -86,6 +104,23 @@ mod tests {
             Some((0, "Firmware".into()))
         );
         assert_eq!(config.group_of("crossword"), None);
+    }
+
+    #[test]
+    fn featured_without_an_image_keeps_the_major_project_override() {
+        let mut config = SiteConfig::parse(include_str!("../site.toml")).unwrap();
+        assert_eq!(
+            config.image_for("Web-Access"),
+            Some("docs/screenshots/servers.png")
+        );
+        config
+            .featured
+            .iter_mut()
+            .find(|p| p.repo == "web-access")
+            .unwrap()
+            .image = Some("alternate.png".into());
+        assert_eq!(config.image_for("web-access"), Some("alternate.png"));
+        assert_eq!(config.image_for("unknown"), None);
     }
 
     #[test]
