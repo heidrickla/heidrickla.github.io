@@ -26,6 +26,8 @@ How to change `site-gen` and the portfolio. Usage is in the [README](../README.m
 
 Home Assistant icons come from the integration's `brand/icon.png`, a root `brand/icon.png` or an add-on's icon or logo. A missing icon gets an initial. For screenshots the first explicit `image` in `featured` or `major` wins. Otherwise the generator uses the first non-badge image in the README. It identifies PNG, JPEG, GIF, WebP and AVIF by their bytes.
 
+The HTML uses an 88-pixel copy for a 44-pixel Home Assistant icon. For screenshots, the browser can choose between a 700-pixel copy and the original according to screen size and pixel density. The generator only makes these copies for static, square or landscape PNGs up to 2048 pixels on each side, and only when they save bytes. The feed always links to the original files.
+
 The renderer applies `[display]` when building HTML. Keep this separate from the serialized `projects.json` feed. The icon symbols and the contents of `assets/site.js` are embedded in the page. The script runs after the markup so controls can be initialized without another request.
 
 To try a different configuration, pass its path as the first argument after `--`.

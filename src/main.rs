@@ -196,18 +196,19 @@ fn build_page(
             None => project.shot.clone(),
         };
         let image = shot.and_then(|shot| {
-            let src = download_image(
-                http,
-                &shot.url,
-                out,
-                &format!("{}-shot", file_stem(&project.repo.name)),
-            )?;
             let alt = if shot.alt.is_empty() {
                 format!("{} screenshot", project.repo.name)
             } else {
                 shot.alt
             };
-            Some(render::Image { src, alt })
+            download_image(
+                http,
+                &shot.url,
+                out,
+                &format!("{}-shot", file_stem(&project.repo.name)),
+                alt,
+                700,
+            )
         });
         shots.insert(project.repo.name.clone(), image.clone());
         image
@@ -304,16 +305,14 @@ fn build_page(
             let image = p.class.icon.as_ref().and_then(|path| {
                 let url =
                     github::raw_url(&config.owner, &p.repo.name, &p.repo.default_branch, path);
-                let src = download_image(
+                download_image(
                     http,
                     &url,
                     out,
                     &format!("{}-icon", file_stem(&p.repo.name)),
-                )?;
-                Some(render::Image {
-                    src,
-                    alt: String::new(),
-                })
+                    String::new(),
+                    88,
+                )
             });
             render::Card {
                 name: p.repo.name.clone(),
@@ -458,8 +457,15 @@ fn image_extension(bytes: &[u8]) -> Option<&'static str> {
     }
 }
 
-/// Saves an image under `img/` and returns its site path, or None with a note.
-fn download_image(http: &mut Http, url: &str, out: &Path, stem: &str) -> Option<String> {
+/// Keep the full asset for the feed and high-density displays.
+fn download_image(
+    http: &mut Http,
+    url: &str,
+    out: &Path,
+    stem: &str,
+    alt: String,
+    preview_width: u32,
+) -> Option<render::Image> {
     let response = match http.get(url, "image/*") {
         Ok(r) if r.status == 200 => r,
         Ok(r) => {
@@ -475,14 +481,58 @@ fn download_image(http: &mut Http, url: &str, out: &Path, stem: &str) -> Option<
         eprintln!("note: {url} is not a PNG, JPEG, GIF, WebP or AVIF image");
         return None;
     };
-    let name = format!("img/{stem}.{ext}");
-    match std::fs::write(out.join(&name), &response.body) {
-        Ok(()) => Some(name),
-        Err(e) => {
-            eprintln!("note: writing {name}: {e}");
-            None
-        }
+    let src = format!("img/{stem}.{ext}");
+    if let Err(e) = std::fs::write(out.join(&src), &response.body) {
+        eprintln!("note: writing {src}: {e}");
+        return None;
     }
+    let thumbnail = small_png(&response.body, preview_width).and_then(|(original_width, data)| {
+        let path = format!("img/{stem}-small.png");
+        std::fs::write(out.join(&path), data).ok()?;
+        Some(render::Thumbnail {
+            src: path,
+            width: preview_width,
+            original_width,
+        })
+    });
+    Some(render::Image {
+        src,
+        alt,
+        thumbnail,
+    })
+}
+
+/// Skip animation, oversized inputs and derivatives that would cost more to download.
+fn small_png(bytes: &[u8], max_width: u32) -> Option<(u32, Vec<u8>)> {
+    use image::{
+        DynamicImage, ImageDecoder, Limits,
+        codecs::png::{self, CompressionType, PngDecoder, PngEncoder},
+        imageops::FilterType,
+    };
+    use std::io::Cursor;
+
+    if image_extension(bytes) != Some("png") {
+        return None;
+    }
+    let mut limits = Limits::default();
+    limits.max_image_width = Some(2048);
+    limits.max_image_height = Some(2048);
+    limits.max_alloc = Some(32 * 1024 * 1024);
+    let decoder = PngDecoder::with_limits(Cursor::new(bytes), limits).ok()?;
+    let (width, height) = decoder.dimensions();
+    if width <= max_width || height > width || decoder.is_apng().ok()? {
+        return None;
+    }
+    let image = DynamicImage::from_decoder(decoder).ok()?;
+    let thumbnail = image.resize(max_width, max_width, FilterType::Lanczos3);
+    let mut data = Vec::new();
+    let encoder = PngEncoder::new_with_quality(
+        &mut data,
+        CompressionType::Default,
+        png::FilterType::Adaptive,
+    );
+    thumbnail.write_with_encoder(encoder).ok()?;
+    (data.len() < bytes.len()).then_some((width, data))
 }
 
 /// "YYYY-MM-DD HH:MM" in UTC from the system clock.
@@ -516,6 +566,42 @@ fn format_utc(secs: u64) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn png_fixture(w: u32, h: u32) -> Vec<u8> {
+        use image::{ImageFormat, Rgba, RgbaImage};
+        let image = RgbaImage::from_fn(w, h, |x, y| {
+            Rgba([
+                x as u8,
+                (x * y) as u8,
+                y as u8,
+                if x > w / 2 { 255 } else { 0 },
+            ])
+        });
+        let mut png = std::io::Cursor::new(Vec::new());
+        image.write_to(&mut png, ImageFormat::Png).unwrap();
+        png.into_inner()
+    }
+
+    #[test]
+    fn png_candidate_is_smaller_and_preserves_shape_and_alpha() {
+        let original = png_fixture(256, 128);
+        let (width, bytes) = small_png(&original, 88).unwrap();
+        assert_eq!(width, 256);
+        assert!(bytes.len() < original.len());
+        let preview = image::load_from_memory(&bytes).unwrap().into_rgba8();
+        assert_eq!(preview.dimensions(), (88, 44));
+        assert_eq!(preview.get_pixel(0, 0)[3], 0);
+        assert_eq!(preview.get_pixel(87, 0)[3], 255);
+    }
+
+    #[test]
+    fn keep_original_for_small_or_unsupported_images() {
+        assert!(small_png(&png_fixture(88, 88), 88).is_none());
+        assert!(small_png(&png_fixture(100, 150), 88).is_none());
+        assert!(small_png(&png_fixture(2049, 36), 88).is_none());
+        assert!(small_png(b"GIF89a", 88).is_none());
+        assert!(small_png(b"\x89PNG\r\n\x1a\ninvalid", 88).is_none());
+    }
 
     #[test]
     fn utc_formatting() {

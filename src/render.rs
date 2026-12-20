@@ -67,6 +67,15 @@ pub fn capitalise(text: &str) -> String {
 pub struct Image {
     pub src: String,
     pub alt: String,
+    #[serde(skip)]
+    pub thumbnail: Option<Thumbnail>,
+}
+
+#[derive(Clone)]
+pub struct Thumbnail {
+    pub src: String,
+    pub width: u32,
+    pub original_width: u32,
 }
 
 #[derive(Clone, serde::Serialize)]
@@ -174,12 +183,29 @@ impl<'a> Project<'a> {
             } else {
                 r#"loading="lazy""#
             };
+            let logo = class == "logo";
+            let src = match &image.thumbnail {
+                Some(small) if logo => &small.src,
+                _ => &image.src,
+            };
+            let (width, height) = if logo { (44, 44) } else { (700, 450) };
             let _ = write!(
                 out,
-                r#"<span class="{class}"><img src="{}" alt="{}" {priority}></span>"#,
-                esc(&image.src),
+                r#"<span class="{class}"><img src="{}" alt="{}" width="{width}" height="{height}" {priority}"#,
+                esc(src),
                 esc(&image.alt)
             );
+            if !logo && let Some(small) = &image.thumbnail {
+                let _ = write!(
+                    out,
+                    r#" srcset="{} {}w, {} {}w" sizes="(max-width: 60rem) calc(90vw - .8rem), min(50.4vw - .55rem, 43rem)""#,
+                    esc(&small.src),
+                    small.width,
+                    esc(&image.src),
+                    small.original_width
+                );
+            }
+            out.push_str("></span>");
         } else {
             let _ = write!(
                 out,
@@ -319,7 +345,7 @@ pub fn page(page: &Page, display: &DisplayMap) -> String {
 {THEME_BOOT}
 <link rel="icon" href="favicon.svg?v=2" type="image/svg+xml">
 <link rel="preload" href="manrope.woff2" as="font" type="font/woff2" crossorigin>
-<link rel="stylesheet" href="style.css?v=2">
+{}<link rel="stylesheet" href="style.css?v=2">
 </head>
 <body id="top">
 {}
@@ -329,6 +355,11 @@ pub fn page(page: &Page, display: &DisplayMap) -> String {
 <button type="button" class="menu" hidden aria-label="Menu" aria-expanded="false" aria-controls="sections">{}{}</button>
 <nav id="sections" aria-label="Projects">"##,
         esc(&page.summary),
+        if page.featured.is_empty() {
+            ""
+        } else {
+            "<link rel=\"preload\" href=\"lines.svg\" as=\"image\" fetchpriority=\"high\">\n"
+        },
         include_str!("../assets/icons.svg"),
         icon("monogram"),
         icon("menu"),
@@ -440,6 +471,7 @@ mod tests {
             tag: None,
             badges: Vec::new(),
             image: Some(Image {
+                thumbnail: None,
                 src: format!("img/{name}.png"),
                 alt: "A".into(),
             }),
@@ -459,6 +491,33 @@ mod tests {
             more,
             built: "2026-10-29 00:00".into(),
         }
+    }
+
+    #[test]
+    fn responsive_images_keep_the_original_feed_and_fallback() {
+        let mut logo = card("logo");
+        let mut shot = card("app");
+        for (card, width) in [(&mut logo, 88), (&mut shot, 700)] {
+            card.image.as_mut().unwrap().thumbnail = Some(Thumbnail {
+                src: format!("img/{}-small.png", card.name),
+                width,
+                original_width: width * 2,
+            });
+        }
+        let site = page_of(vec![shot.clone()], vec![logo], vec![shot], vec![]);
+        let html = page(&site);
+        assert!(html.contains(r#"src="img/logo-small.png""#));
+        assert_eq!(html.matches(r#"src="img/app.png""#).count(), 2);
+        assert_eq!(
+            html.matches(r#"srcset="img/app-small.png 700w, img/app.png 1400w""#)
+                .count(),
+            2
+        );
+        let feed = serde_json::to_string(&site.portfolio()).unwrap();
+        assert!(feed.contains("img/logo.png"));
+        assert!(feed.contains("img/app.png"));
+        assert!(!feed.contains("thumbnail"));
+        assert!(!feed.contains("-small"));
     }
 
     #[test]
@@ -512,7 +571,10 @@ mod tests {
         assert!(html.contains(r#"aria-roledescription="carousel""#));
         assert!(html.contains(r#"aria-roledescription="slide" aria-label="1 of 2""#));
         assert!(html.contains(r#"aria-label="Next project""#));
-        assert_eq!(html.matches(r#"fetchpriority="high""#).count(), 1);
+        assert_eq!(
+            html.matches(r#"height="450" fetchpriority="high""#).count(),
+            1
+        );
         assert!(html.contains("prefers-reduced-motion"));
         assert!(at("</footer>") < at("prefers-reduced-motion"));
     }
@@ -534,6 +596,7 @@ mod tests {
             tag: Some("C<#>".into()),
             badges: vec!["<i>".into()],
             image: Some(Image {
+                thumbnail: None,
                 src: "img/a\".png".into(),
                 alt: "alt\" onerror=\"x".into(),
             }),
