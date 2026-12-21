@@ -8,7 +8,6 @@ function themeName() {
   theme.title = theme.getAttribute("aria-label");
 }
 themeName();
-theme.hidden = false;
 theme.addEventListener("click", () => {
   const root = document.documentElement;
   root.dataset.theme = root.dataset.theme === "dark" ? "light" : "dark";
@@ -89,7 +88,6 @@ function enableSearch(search) {
     input.value = "";
     filter();
   }
-  search.hidden = false;
   input.addEventListener("input", () => {
     filter();
     const height = window.visualViewport?.height ?? window.innerHeight;
@@ -214,10 +212,11 @@ function enableCarousel(root) {
     }
   });
   document.addEventListener("visibilitychange", schedule);
-  controls.hidden = false;
   mark(0, false);
   playback();
 }
 
 const showcase = document.querySelector(".showcase");
 if (showcase?.querySelector(".controls")) enableCarousel(showcase);
+
+document.documentElement.classList.add("ready");

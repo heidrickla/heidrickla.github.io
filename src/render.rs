@@ -251,10 +251,12 @@ fn carousel(out: &mut String, cards: &[Card], display: &DisplayMap) {
         return;
     }
     let total = cards.len();
-    out.push_str(
+    let controls = if total > 1 { " data-controls" } else { "" };
+    let _ = write!(
+        out,
         r#"<section id="featured" aria-roledescription="carousel" aria-label="Featured projects">
-<div class="wrap showcase">
-<div class="track">"#,
+<div class="wrap showcase"{controls}>
+<div class="track">"#
     );
     for (i, card) in cards.iter().enumerate() {
         let project = Project::new(card, display);
@@ -284,7 +286,7 @@ fn carousel(out: &mut String, cards: &[Card], display: &DisplayMap) {
     if total > 1 {
         let _ = write!(
             out,
-            r#"<div class="controls" hidden>
+            r#"<div class="controls">
 <button type="button" data-prev aria-label="Previous project">{}</button>
 <button type="button" data-next aria-label="Next project">{}</button>
 <span class="current">01</span><div class="markers">"#,
@@ -321,7 +323,11 @@ fn carousel(out: &mut String, cards: &[Card], display: &DisplayMap) {
     out.push_str("</div></section>\n");
 }
 
-const THEME_BOOT: &str = r#"<script>try{if(localStorage.getItem("theme")==="light")document.documentElement.dataset.theme="light"}catch{}</script>"#;
+// The HTML can arrive in chunks. Select the layout before the first paint.
+const PAGE_BOOT: &str = r#"<script>
+document.documentElement.classList.add("js");
+try { if (localStorage.getItem("theme") === "light") document.documentElement.dataset.theme = "light"; } catch {}
+</script>"#;
 
 pub fn page(page: &Page, display: &DisplayMap) -> String {
     let profile = format!("https://github.com/{}", esc(&page.owner));
@@ -342,17 +348,17 @@ pub fn page(page: &Page, display: &DisplayMap) -> String {
 <title>{name} | Open source projects</title>
 <meta name="description" content="{}">
 <meta name="color-scheme" content="dark light">
-{THEME_BOOT}
+{PAGE_BOOT}
 <link rel="icon" href="favicon.svg?v=2" type="image/svg+xml">
 <link rel="preload" href="manrope.woff2" as="font" type="font/woff2" crossorigin>
-{}<link rel="stylesheet" href="style.css?v=2">
+{}<link rel="stylesheet" href="style.css?v=3">
 </head>
 <body id="top">
 {}
 <a href="#projects" class="skip">Skip to project directory</a>
 <header class="mast"><div class="wrap bar">
 <a href="#top" class="brand">{}<span>{name}</span></a>
-<button type="button" class="menu" hidden aria-label="Menu" aria-expanded="false" aria-controls="sections">{}{}</button>
+<button type="button" class="menu" aria-label="Menu" aria-expanded="false" aria-controls="sections">{}{}</button>
 <nav id="sections" aria-label="Projects">"##,
         esc(&page.summary),
         if page.featured.is_empty() {
@@ -377,7 +383,7 @@ pub fn page(page: &Page, display: &DisplayMap) -> String {
     let _ = write!(
         out,
         r#"</nav>
-<button type="button" id="theme-toggle" hidden aria-label="Switch to light theme">{}{}</button>
+<button type="button" id="theme-toggle" aria-label="Switch to light theme">{}{}</button>
 <a href="{profile}" class="github" aria-label="GitHub profile of {name}">{}<span>GitHub</span>{}</a>
 </div></header>
 <main><h1 class="sr">{name} | {}</h1>"#,
@@ -394,7 +400,7 @@ pub fn page(page: &Page, display: &DisplayMap) -> String {
     if sections.iter().any(|(_, _, cards)| !cards.is_empty()) {
         let _ = write!(
             out,
-            r#"<search hidden>{}<input type="search" aria-label="Search all projects" placeholder="Search all projects" autocomplete="off" aria-keyshortcuts="/"><kbd>/</kbd><button type="button" aria-label="Clear search" title="Clear search" hidden>{}</button></search>
+            r#"<search>{}<input type="search" aria-label="Search all projects" placeholder="Search all projects" autocomplete="off" aria-keyshortcuts="/"><kbd>/</kbd><button type="button" aria-label="Clear search" title="Clear search" hidden>{}</button></search>
 <p class="results" role="status"></p>"#,
             icon("search"),
             icon("close")
@@ -580,11 +586,35 @@ mod tests {
     }
 
     #[test]
+    fn streamed_page_reserves_the_controls_before_the_directory_arrives() {
+        let html = page(&page_of(
+            vec![card("a"), card("b")],
+            vec![card("c")],
+            vec![],
+            vec![],
+        ));
+        let at = |part: &str| html.find(part).unwrap();
+        assert!(at(r#"classList.add("js")"#) < at("</head>"));
+        assert!(at(r#"class="wrap showcase" data-controls"#) < at(r#"class="track""#));
+        assert!(at(r#"classList.add("ready")"#) > at("</footer>"));
+        for part in [
+            r#"class="menu""#,
+            r#"id="theme-toggle""#,
+            r#"class="controls""#,
+            "<search",
+        ] {
+            let element = html[at(part)..].split_once('>').unwrap().0;
+            assert!(!element.contains("hidden"), "{element}");
+        }
+    }
+
+    #[test]
     fn one_slide_gets_no_controls() {
         let html = page(&page_of(vec![card("big")], vec![], vec![], vec![]));
         assert_eq!(html.matches("class=\"slide\"").count(), 1);
         assert!(!html.contains("data-dot=\""));
         assert!(!html.contains("class=\"controls\""));
+        assert!(!html.contains("data-controls"));
     }
 
     #[test]

@@ -28,7 +28,7 @@ Home Assistant icons come from the integration's `brand/icon.png`, a root `brand
 
 The HTML uses an 88-pixel copy for a 44-pixel Home Assistant icon. For screenshots, the browser can choose between a 700-pixel copy and the original according to screen size and pixel density. The generator only makes these copies for static, square or landscape PNGs up to 2048 pixels on each side, and only when they save bytes. The feed always links to the original files.
 
-The renderer applies `[display]` when building HTML. Keep this separate from the serialized `projects.json` feed. The icon symbols and the contents of `assets/site.js` are embedded in the page. The script runs after the markup so controls can be initialized without another request.
+The renderer applies `[display]` when building HTML. Keep this separate from the serialized `projects.json` feed. The icon symbols and the contents of `assets/site.js` are embedded in the page. The script in the head selects the layout before the first paint. The final script reveals the controls once they work. With JavaScript disabled, the section links stay visible and the slides scroll normally.
 
 To try a different configuration, pass its path as the first argument after `--`.
 
@@ -47,7 +47,7 @@ Forge runs formatting, lint and tests on `main` and `queue/**` pushes. GitHub Pa
 | `cargo test --locked` | offline tests with recorded fixtures |
 | `cargo deny check` | local dependency, license and source checks |
 
-For presentation changes, preview both themes on phone and desktop widths. Check the slideshow with the keyboard, swipe and reduced motion. Try a repository name and an unmatched search, then clear the search. Check the navigation with JavaScript disabled. Compare the directory links with the distinct URLs in `projects.json`.
+For presentation changes, preview both themes on phone and desktop widths. Check the slideshow with the keyboard, swipe and reduced motion. Try a repository name and an unmatched search, then clear the search. With a slow connection, check that the mobile header keeps its height while the directory loads. Check the navigation with JavaScript disabled. Compare the directory links with the distinct URLs in `projects.json`.
 
 ## Changes
 

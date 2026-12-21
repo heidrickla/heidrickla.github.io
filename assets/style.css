@@ -43,7 +43,9 @@
 *,
 *::before,
 *::after { box-sizing: border-box; }
-[hidden] { display: none !important; }
+[hidden], :root:not(.js) :is(.menu, #theme-toggle, .controls, search) { display: none !important; }
+/* Reserve space while the streamed document finishes loading. */
+.js:not(.ready) :is(.menu, #theme-toggle, .controls, search) { visibility: hidden; }
 body, h1, h2, h3, p, ul { margin: 0; }
 body {
   background: var(--paper);
@@ -160,7 +162,7 @@ nav [aria-current] { color: var(--accent); text-decoration: underline .12rem; te
   .github { grid-column: 4; }
   #theme-toggle { grid-column: 3; }
   .menu { display: grid; grid-column: 2; }
-  .github span, .github .icon-up, .menu:not([hidden])[aria-expanded="false"] + nav { display: none; }
+  .github span, .github .icon-up, .js .menu[aria-expanded="false"] + nav { display: none; }
   nav { grid-column: 1/-1; grid-row: 2; gap: 0; flex-direction: column; align-items: stretch; }
   nav a { border-top: 1px solid var(--edge); }
   .menu[aria-expanded="true"] + nav {
@@ -173,7 +175,7 @@ nav [aria-current] { color: var(--accent); text-decoration: underline .12rem; te
     box-shadow: 0 1rem 2rem #04101924;
     border-bottom: 1px solid var(--outline);
   }
-  .mast:has(.menu[hidden]) { position: static; }
+  :root:not(.js) .mast { position: static; }
 }
 
 @media (max-width: 23rem) {
@@ -201,7 +203,7 @@ nav [aria-current] { color: var(--accent); text-decoration: underline .12rem; te
   scroll-snap-type: x mandatory;
 }
 
-.showcase:has(.controls:not([hidden])) .track { scrollbar-width: none; }
+.js .showcase[data-controls] .track { scrollbar-width: none; }
 .track > div { flex: 0 0 100%; min-width: 0; scroll-snap-align: start; }
 .slide {
   height: 100%;
@@ -314,7 +316,7 @@ nav [aria-current] { color: var(--accent); text-decoration: underline .12rem; te
 .markers button:hover::after, .markers [aria-current]::after { background: var(--accent); }
 [data-pause] .icon { width: 1rem; }
 @media (min-width: 60.01rem) {
-  .showcase:has(.controls:not([hidden])) .caption { padding-bottom: 5.4rem; }
+  .js .showcase[data-controls] .caption { padding-bottom: 5.4rem; }
   .controls { position: absolute; inset: auto auto var(--breathing-room) 0; }
   .caption { padding-left: .22rem; }
 }
@@ -328,7 +330,7 @@ nav [aria-current] { color: var(--accent); text-decoration: underline .12rem; te
   .caption p { font-size: 1rem; max-width: 36rem; line-height: 1.55; }
   .preview { width: 100%; }
   .cta { margin-top: 1.2rem; }
-  .showcase:has(.controls:not([hidden])) .slide { padding-bottom: 1.25rem; }
+  .js .showcase[data-controls] .slide { padding-bottom: 1.25rem; }
   .controls { justify-content: center; padding: 0 .25rem 1.2rem; gap: .55rem; width: 100%; }
 }
 
