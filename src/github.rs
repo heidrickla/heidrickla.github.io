@@ -225,6 +225,7 @@ fn cache_key(url: &str, accept: &str) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use rustls::NamedGroup;
 
     fn repo(private: bool, fork: bool, archived: bool) -> Repo {
         Repo {
@@ -265,5 +266,32 @@ mod tests {
     fn cache_keys_differ_by_accept_header() {
         assert_ne!(cache_key("u", "a"), cache_key("u", "b"));
         assert_eq!(cache_key("u", "a").len(), 16);
+    }
+
+    /// The key exchange groups in the ClientHello `agent` sends, in its order of preference.
+    fn offered_groups(agent: &ureq::Agent) -> Vec<NamedGroup> {
+        let peer = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let url = format!("https://{}/", peer.local_addr().unwrap());
+        std::thread::scope(|scope| {
+            let hello = scope.spawn(|| {
+                let (mut stream, _) = peer.accept().unwrap();
+                let mut acceptor = rustls::server::Acceptor::default();
+                loop {
+                    assert!(acceptor.read_tls(&mut stream).unwrap() > 0);
+                    if let Some(accepted) = acceptor.accept().map_err(|e| e.0).unwrap() {
+                        return accepted.client_hello().named_groups().unwrap().to_vec();
+                    }
+                }
+            });
+            assert!(agent.get(&url).call().is_err());
+            hello.join().unwrap()
+        })
+    }
+
+    #[test]
+    fn https_prefers_the_post_quantum_group_and_still_offers_x25519() {
+        let groups = offered_groups(&Http::new(None, None).agent);
+        assert_eq!(groups[0], NamedGroup::X25519MLKEM768);
+        assert!(groups.contains(&NamedGroup::X25519));
     }
 }
