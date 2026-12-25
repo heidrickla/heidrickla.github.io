@@ -1,5 +1,6 @@
 use serde::Deserialize;
 use std::path::PathBuf;
+use std::sync::atomic::{AtomicU32, Ordering};
 use std::time::Duration;
 
 const API: &str = "https://api.github.com";
@@ -56,7 +57,7 @@ pub struct Http {
     agent: ureq::Agent,
     token: Option<String>,
     cache: Option<PathBuf>,
-    pub api_calls: u32,
+    pub api_calls: AtomicU32,
 }
 
 impl Http {
@@ -74,11 +75,11 @@ impl Http {
             agent,
             token,
             cache,
-            api_calls: 0,
+            api_calls: AtomicU32::new(0),
         }
     }
 
-    pub fn get(&mut self, url: &str, accept: &str) -> Result<Response, String> {
+    pub fn get(&self, url: &str, accept: &str) -> Result<Response, String> {
         let key = cache_key(url, accept);
         if let Some(hit) = self.cache_read(&key) {
             return Ok(hit);
@@ -86,7 +87,7 @@ impl Http {
         let is_api = url.starts_with(API);
         let mut request = self.agent.get(url).header("Accept", accept);
         if is_api {
-            self.api_calls += 1;
+            self.api_calls.fetch_add(1, Ordering::Relaxed);
             request = request.header("X-GitHub-Api-Version", "2022-11-28");
             if let Some(token) = &self.token {
                 request = request.header("Authorization", &format!("Bearer {token}"));
@@ -143,7 +144,7 @@ impl Http {
         let _ = std::fs::write(dir.join(format!("{key}.meta")), meta);
     }
 
-    pub fn list_repos(&mut self, owner: &str) -> Result<Vec<Repo>, String> {
+    pub fn list_repos(&self, owner: &str) -> Result<Vec<Repo>, String> {
         let mut repos = Vec::new();
         for page in 1.. {
             let url = format!("{API}/users/{owner}/repos?per_page=100&type=owner&page={page}");
@@ -163,7 +164,7 @@ impl Http {
     }
 
     /// Blob paths of the default branch; empty for an empty repository.
-    pub fn tree(&mut self, owner: &str, repo: &Repo) -> Result<Vec<String>, String> {
+    pub fn tree(&self, owner: &str, repo: &Repo) -> Result<Vec<String>, String> {
         let url = format!(
             "{API}/repos/{owner}/{}/git/trees/{}?recursive=1",
             repo.name, repo.default_branch
@@ -187,7 +188,7 @@ impl Http {
             .collect())
     }
 
-    pub fn readme(&mut self, owner: &str, repo: &Repo) -> Result<Option<String>, String> {
+    pub fn readme(&self, owner: &str, repo: &Repo) -> Result<Option<String>, String> {
         let url = format!("{API}/repos/{owner}/{}/readme", repo.name);
         let response = self.get(&url, "application/vnd.github.raw")?;
         match response.status {
@@ -198,7 +199,7 @@ impl Http {
     }
 
     /// A file from the default branch through raw.githubusercontent.com, outside the API limit.
-    pub fn raw_text(&mut self, owner: &str, repo: &Repo, path: &str) -> Option<String> {
+    pub fn raw_text(&self, owner: &str, repo: &Repo, path: &str) -> Option<String> {
         let url = raw_url(owner, &repo.name, &repo.default_branch, path);
         let response = self.get(&url, "*/*").ok()?;
         (response.status == 200).then(|| String::from_utf8_lossy(&response.body).into_owned())

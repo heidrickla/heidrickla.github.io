@@ -9,6 +9,7 @@ use config::SiteConfig;
 use github::{Http, Repo};
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
+use std::sync::Mutex;
 use std::time::{SystemTime, UNIX_EPOCH};
 
 const OUT_DIR: &str = "_site";
@@ -63,16 +64,15 @@ fn run() -> Result<(), String> {
         },
         if cache.is_some() { CACHE_DIR } else { "off" }
     );
-    let mut http = Http::new(token, cache);
+    let http = Http::new(token, cache);
 
     let repos: Vec<Repo> = http
         .list_repos(&config.owner)?
         .into_iter()
         .filter(Repo::is_listed)
         .collect();
-    let mut projects = Vec::with_capacity(repos.len());
-    for repo in repos {
-        let project = inspect(&mut http, &config.owner, repo)?;
+    let projects = inspect_all(repos, |repo| inspect(&http, &config.owner, repo))?;
+    for project in &projects {
         eprintln!(
             "  {:<40} {:<12} icon={} shot={}",
             project.repo.name,
@@ -80,14 +80,13 @@ fn run() -> Result<(), String> {
             project.class.icon.as_deref().unwrap_or("-"),
             project.shot.as_ref().map_or("-", |s| s.url.as_str())
         );
-        projects.push(project);
     }
 
     let out = Path::new(OUT_DIR);
     clear_dir(out).map_err(|e| format!("clearing {OUT_DIR}: {e}"))?;
     std::fs::create_dir_all(out.join("img")).map_err(|e| format!("creating {OUT_DIR}: {e}"))?;
 
-    let page = build_page(&mut http, &config, &projects, out);
+    let page = build_page(&http, &config, &projects, out);
     let html = render::page(&page, &config.display);
     let write = |name: &str, bytes: &[u8]| {
         std::fs::write(out.join(name), bytes).map_err(|e| format!("writing {name}: {e}"))
@@ -112,12 +111,38 @@ fn run() -> Result<(), String> {
         page.home_assistant.len(),
         page.major.len(),
         page.more.len(),
-        http.api_calls
+        http.api_calls.load(std::sync::atomic::Ordering::Relaxed)
     );
     Ok(())
 }
 
-fn inspect(http: &mut Http, owner: &str, repo: Repo) -> Result<Project, String> {
+/// `inspect` over the repositories, eight at a time, the projects in the listing's order: nearly
+/// all of a build is waiting on GitHub. The first repository that fails is the build's error.
+fn inspect_all<T: Send>(
+    repos: Vec<Repo>,
+    inspect: impl Fn(Repo) -> Result<T, String> + Sync,
+) -> Result<Vec<T>, String> {
+    let slots: Vec<Mutex<Option<Result<T, String>>>> =
+        repos.iter().map(|_| Mutex::new(None)).collect();
+    let queue = Mutex::new(repos.into_iter().enumerate());
+    std::thread::scope(|scope| {
+        for _ in 0..8 {
+            scope.spawn(|| {
+                loop {
+                    let next = queue.lock().unwrap().next();
+                    let Some((i, repo)) = next else { return };
+                    *slots[i].lock().unwrap() = Some(inspect(repo));
+                }
+            });
+        }
+    });
+    slots
+        .into_iter()
+        .map(|slot| slot.into_inner().unwrap().unwrap())
+        .collect()
+}
+
+fn inspect(http: &Http, owner: &str, repo: Repo) -> Result<Project, String> {
     let paths = http.tree(owner, &repo)?;
     let readme_text = http.readme(owner, &repo)?;
     let slug_configs: Vec<String> = classify::addon_config_candidates(&paths)
@@ -156,12 +181,7 @@ fn inspect(http: &mut Http, owner: &str, repo: Repo) -> Result<Project, String> 
     })
 }
 
-fn build_page(
-    http: &mut Http,
-    config: &SiteConfig,
-    projects: &[Project],
-    out: &Path,
-) -> render::Page {
+fn build_page(http: &Http, config: &SiteConfig, projects: &[Project], out: &Path) -> render::Page {
     let find = |name: &str| {
         projects
             .iter()
@@ -171,7 +191,7 @@ fn build_page(
     // A repository's screenshot, downloaded once however many places show it.
     let mut shots: std::collections::HashMap<String, Option<render::Image>> =
         std::collections::HashMap::new();
-    let mut shot_of = |http: &mut Http, project: &Project| -> Option<render::Image> {
+    let mut shot_of = |http: &Http, project: &Project| -> Option<render::Image> {
         if let Some(done) = shots.get(&project.repo.name) {
             return done.clone();
         }
@@ -459,7 +479,7 @@ fn image_extension(bytes: &[u8]) -> Option<&'static str> {
 
 /// Keep the full asset for the feed and high-density displays.
 fn download_image(
-    http: &mut Http,
+    http: &Http,
     url: &str,
     out: &Path,
     stem: &str,
@@ -601,6 +621,29 @@ mod tests {
         assert!(small_png(&png_fixture(2049, 36), 88).is_none());
         assert!(small_png(b"GIF89a", 88).is_none());
         assert!(small_png(b"\x89PNG\r\n\x1a\ninvalid", 88).is_none());
+    }
+
+    #[test]
+    fn repositories_inspected_at_once_keep_their_order_and_an_error() {
+        let repos: Vec<Repo> =
+            serde_json::from_str(include_str!("../tests/fixtures/repos.json")).unwrap();
+        let repos: Vec<Repo> = repos.iter().cycle().take(20).cloned().collect();
+        let names: Vec<String> = repos.iter().map(|r| r.name.clone()).collect();
+        let started = std::sync::Barrier::new(2);
+        let first = std::sync::atomic::AtomicU32::new(0);
+        let order = inspect_all(repos.clone(), |repo| {
+            // The first two can only finish together, so they must run at once.
+            if first.fetch_add(1, std::sync::atomic::Ordering::SeqCst) < 2 {
+                started.wait();
+            }
+            Ok(repo.name)
+        });
+        assert_eq!(order.unwrap(), names);
+        let failed = inspect_all(repos, |repo| match repo.name.as_str() {
+            "tool" => Err("tree of tool: HTTP 500".to_string()),
+            _ => Ok(()),
+        });
+        assert_eq!(failed.unwrap_err(), "tree of tool: HTTP 500");
     }
 
     #[test]
