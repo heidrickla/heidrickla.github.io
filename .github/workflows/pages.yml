@@ -27,16 +27,24 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
+      # The stable compiler GitHub's runner image carries; the image is renewed about weekly, and
+      # installing the newest took longer than everything it compiles.
       - name: toolchain
         run: |
-          rustup toolchain install stable --profile minimal
           rustup default stable
           rustc --version
 
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
 
+      # The release build runs beside the tests; the site is built only once they have passed.
       - name: test
-        run: cargo test --locked
+        run: |
+          cargo build --locked --release > "$RUNNER_TEMP/release.log" 2>&1 &
+          code=0
+          cargo test --locked || code=$?
+          wait $! || { cat "$RUNNER_TEMP/release.log"; exit 1; }
+          cat "$RUNNER_TEMP/release.log"
+          exit "$code"
 
       - name: build site
         env:

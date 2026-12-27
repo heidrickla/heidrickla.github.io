@@ -116,22 +116,27 @@ fn run() -> Result<(), String> {
     Ok(())
 }
 
-/// `inspect` over the repositories, eight at a time, the projects in the listing's order: nearly
-/// all of a build is waiting on GitHub. The first repository that fails is the build's error.
+/// `inspect` over the repositories, the projects in the listing's order. The first repository that
+/// fails is the build's error.
 fn inspect_all<T: Send>(
     repos: Vec<Repo>,
     inspect: impl Fn(Repo) -> Result<T, String> + Sync,
 ) -> Result<Vec<T>, String> {
-    let slots: Vec<Mutex<Option<Result<T, String>>>> =
-        repos.iter().map(|_| Mutex::new(None)).collect();
-    let queue = Mutex::new(repos.into_iter().enumerate());
+    at_once(repos, inspect).into_iter().collect()
+}
+
+/// `work` over the items, sixteen at a time, the results in the items' order: nearly all of a build
+/// is waiting on GitHub.
+fn at_once<I: Send, T: Send>(items: Vec<I>, work: impl Fn(I) -> T + Sync) -> Vec<T> {
+    let slots: Vec<Mutex<Option<T>>> = items.iter().map(|_| Mutex::new(None)).collect();
+    let queue = Mutex::new(items.into_iter().enumerate());
     std::thread::scope(|scope| {
-        for _ in 0..8 {
+        for _ in 0..16 {
             scope.spawn(|| {
                 loop {
                     let next = queue.lock().unwrap().next();
-                    let Some((i, repo)) = next else { return };
-                    *slots[i].lock().unwrap() = Some(inspect(repo));
+                    let Some((i, item)) = next else { return };
+                    *slots[i].lock().unwrap() = Some(work(item));
                 }
             });
         }
@@ -188,13 +193,7 @@ fn build_page(http: &Http, config: &SiteConfig, projects: &[Project], out: &Path
             .find(|p| p.repo.name.eq_ignore_ascii_case(name))
     };
 
-    // A repository's screenshot, downloaded once however many places show it.
-    let mut shots: std::collections::HashMap<String, Option<render::Image>> =
-        std::collections::HashMap::new();
-    let mut shot_of = |http: &Http, project: &Project| -> Option<render::Image> {
-        if let Some(done) = shots.get(&project.repo.name) {
-            return done.clone();
-        }
+    let download_shot = |project: &Project| -> Option<render::Image> {
         let shot = match config.image_for(&project.repo.name) {
             Some(path) => {
                 let source = readme::Source {
@@ -215,7 +214,7 @@ fn build_page(http: &Http, config: &SiteConfig, projects: &[Project], out: &Path
             }
             None => project.shot.clone(),
         };
-        let image = shot.and_then(|shot| {
+        shot.and_then(|shot| {
             let alt = if shot.alt.is_empty() {
                 format!("{} screenshot", project.repo.name)
             } else {
@@ -229,9 +228,7 @@ fn build_page(http: &Http, config: &SiteConfig, projects: &[Project], out: &Path
                 alt,
                 700,
             )
-        });
-        shots.insert(project.repo.name.clone(), image.clone());
-        image
+        })
     };
 
     // Major projects, in site.toml order.
@@ -267,9 +264,22 @@ fn build_page(http: &Http, config: &SiteConfig, projects: &[Project], out: &Path
             ),
         }
     }
+    // Each repository's screenshot, downloaded once however many places show it.
+    let mut shown = slides.clone();
+    for project in &major_projects {
+        if !shown.iter().any(|p| p.repo.name == project.repo.name) {
+            shown.push(project);
+        }
+    }
+    let shots: std::collections::HashMap<&str, Option<render::Image>> =
+        at_once(shown, |p| (p.repo.name.as_str(), download_shot(p)))
+            .into_iter()
+            .collect();
+    let shot_of = |project: &Project| shots[project.repo.name.as_str()].clone();
+
     let mut featured = Vec::new();
     for project in &slides {
-        let image = shot_of(http, project);
+        let image = shot_of(project);
         featured.push(render::Card {
             name: project.repo.name.clone(),
             url: project.repo.html_url.clone(),
@@ -283,7 +293,7 @@ fn build_page(http: &Http, config: &SiteConfig, projects: &[Project], out: &Path
         if slides.iter().any(|s| s.repo.name == project.repo.name) {
             continue;
         }
-        let Some(image) = shot_of(http, project) else {
+        let Some(image) = shot_of(project) else {
             continue;
         };
         slides.push(project);
@@ -314,26 +324,28 @@ fn build_page(http: &Http, config: &SiteConfig, projects: &[Project], out: &Path
                 b.repo.name.to_lowercase(),
             ))
     });
+    let icons = at_once(home_assistant.clone(), |p| {
+        p.class.icon.as_ref().and_then(|path| {
+            let url = github::raw_url(&config.owner, &p.repo.name, &p.repo.default_branch, path);
+            download_image(
+                http,
+                &url,
+                out,
+                &format!("{}-icon", file_stem(&p.repo.name)),
+                String::new(),
+                88,
+            )
+        })
+    });
     let home_assistant_cards = home_assistant
         .into_iter()
-        .map(|p| {
+        .zip(icons)
+        .map(|(p, image)| {
             let mut badges: Vec<String> =
                 p.class.kind.label().map(String::from).into_iter().collect();
             if p.class.kind == (Kind::Integration { hacs: true }) {
                 badges.push("HACS".into());
             }
-            let image = p.class.icon.as_ref().and_then(|path| {
-                let url =
-                    github::raw_url(&config.owner, &p.repo.name, &p.repo.default_branch, path);
-                download_image(
-                    http,
-                    &url,
-                    out,
-                    &format!("{}-icon", file_stem(&p.repo.name)),
-                    String::new(),
-                    88,
-                )
-            });
             render::Card {
                 name: p.repo.name.clone(),
                 url: p.repo.html_url.clone(),
@@ -353,7 +365,7 @@ fn build_page(http: &Http, config: &SiteConfig, projects: &[Project], out: &Path
             desc: readme::first_sentence(&p.desc),
             tag: p.repo.language.clone(),
             badges: Vec::new(),
-            image: shot_of(http, p),
+            image: shot_of(p),
         })
         .collect();
 
